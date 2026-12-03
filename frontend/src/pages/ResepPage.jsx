@@ -1,0 +1,169 @@
+import React, { useState } from 'react';
+import { Plus } from 'lucide-react';
+
+const DUMMY_RECIPES = [
+  {
+    id: 1,
+    nama: 'Telur Dadar Susu',
+    waktu: '10 menit',
+    tingkat: 'Mudah',
+    bahanUtama: ['telur', 'susu'],
+    bahanTambahan: ['garam'],
+    isFeatured: true,
+    langkah: [
+      'Kocok 2 butir telur bersama 3 sdm susu cair dan sejumput garam.',
+      'Panaskan teflon anti lengket dengan sedikit mentega atau minyak.',
+      'Tuang adonan telur, masak dengan api kecil hingga matang merata.',
+    ],
+  },
+  {
+    id: 2,
+    nama: 'Bubur Susu Telur',
+    waktu: '15 menit',
+    tingkat: 'Mudah',
+    bahanUtama: ['telur', 'susu'],
+    bahanTambahan: [],
+    isFeatured: false,
+    langkah: [
+      'Campurkan susu cair dan kuning telur dalam panci kecil, aduk rata sebelum menyalakan api.',
+      'Masak dengan api sangat kecil sambil terus diaduk hingga mengental.',
+    ],
+  },
+  {
+    id: 3,
+    nama: 'Omelet Bayam Keju',
+    waktu: '15 menit',
+    tingkat: 'Mudah',
+    bahanUtama: ['telur', 'bayam'],
+    bahanTambahan: ['keju', 'garam'],
+    isFeatured: false,
+    langkah: [
+      'Iris tipis daun bayam yang sudah dicuci bersih.',
+      'Kocok telur, masukkan bayam dan parutan keju, lalu goreng hingga kecokelatan.',
+    ],
+  },
+];
+
+export default function ResepPage({ items, onOpenAddRecipe }) {
+  const [selectedFilter, setSelectedFilter] = useState('Semua');
+  const [activeRecipe, setActiveRecipe] = useState(null);
+
+  const yellowItems = items.filter((i) => i.sisaHari >= 1 && i.sisaHari <= 3);
+  const filterTags = ['Semua', ...yellowItems.map((i) => i.nama)];
+  const inventoryNames = items.map((i) => i.nama.toLowerCase());
+
+  const filteredRecipes = DUMMY_RECIPES.filter((resep) => {
+    if (selectedFilter === 'Semua') return true;
+    return resep.bahanUtama.includes(selectedFilter.toLowerCase());
+  });
+
+  return (
+    <div className="pb-24 px-5 pt-7">
+      <div className="flex justify-between items-start mb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Resep untukmu</h1>
+          <p className="text-xs text-gray-500 mt-1">
+            Memakai bahan zona kuning (1–3 hari lagi)
+          </p>
+        </div>
+        {onOpenAddRecipe && (
+          <button
+            onClick={onOpenAddRecipe}
+            className="p-2.5 bg-[#2D7A53] text-white rounded-xl shadow-sm hover:bg-[#246343]"
+            title="Tambah Resep Andalan"
+          >
+            <Plus size={18} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-2 mb-4 no-scrollbar">
+        {filterTags.map((tag) => (
+          <button
+            key={tag}
+            onClick={() => setSelectedFilter(tag)}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold flex-shrink-0 transition-colors ${
+              selectedFilter === tag
+                ? 'bg-[#2D7A53] text-white'
+                : 'bg-white border border-gray-200 text-gray-700'
+            }`}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+
+      {items.length === 0 || filteredRecipes.length === 0 ? (
+        <div className="bg-gray-100/80 p-5 rounded-2xl text-xs text-gray-600 text-center">
+          Inventaris kosong atau resep tidak ditemukan.
+        </div>
+      ) : (
+        <div className="space-y-3.5">
+          {filteredRecipes.map((resep) => {
+            const adaBahan = resep.bahanUtama.filter((b) =>
+              inventoryNames.some((inv) => inv.includes(b))
+            );
+            const kurangBahan = [
+              ...resep.bahanUtama.filter((b) => !adaBahan.includes(b)),
+              ...resep.bahanTambahan,
+            ];
+
+            return (
+              <div
+                key={resep.id}
+                onClick={() => setActiveRecipe(resep)}
+                className="bg-white p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] cursor-pointer hover:bg-gray-50 transition-colors"
+              >
+                {resep.isFeatured && (
+                  <div className="w-full h-32 bg-[#C6EA8D] rounded-xl mb-3 flex items-center justify-center text-[#2D7A53]/50 text-xs font-medium">
+                    Foto {resep.nama}
+                  </div>
+                )}
+
+                <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {resep.waktu} · {resep.tingkat}
+                </p>
+
+                <p className="text-xs text-gray-600 mt-1">
+                  {adaBahan.length > 0 && `Ada: ${adaBahan.join(', ')}`}
+                  {adaBahan.length > 0 && kurangBahan.length > 0 && ' · '}
+                  {kurangBahan.length > 0 && `Kurang: ${kurangBahan.join(', ')}`}
+                </p>
+
+                {resep.isFeatured && (
+                  <span className="inline-block mt-3 bg-[#F9EBC3] text-[#9A6B16] text-[11px] font-semibold px-3 py-1 rounded-full">
+                    ! Menggunakan bahan segera kedaluwarsa
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {activeRecipe && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto">
+          <div className="bg-white w-full rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto animate-sheet-up">
+            <h3 className="text-xl font-bold text-gray-900">{activeRecipe.nama}</h3>
+            <p className="text-xs text-gray-500 mt-1 mb-4">
+              {activeRecipe.waktu} · {activeRecipe.tingkat}
+            </p>
+            <h4 className="text-xs font-bold text-gray-800 mb-2">Cara Membuat:</h4>
+            <ol className="list-decimal list-inside space-y-2 text-xs text-gray-700 mb-6">
+              {activeRecipe.langkah.map((step, idx) => (
+                <li key={idx} className="leading-relaxed">{step}</li>
+              ))}
+            </ol>
+            <button
+              onClick={() => setActiveRecipe(null)}
+              className="w-full bg-[#2D7A53] text-white font-semibold py-3 rounded-xl text-sm"
+            >
+              Tutup Resep
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
