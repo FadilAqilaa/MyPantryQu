@@ -1,0 +1,111 @@
+
+from datetime import date
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, model_validator, EmailStr, Field
+
+# Konfigurasi dasar untuk membaca data dari SQLAlchemy
+class BaseSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+# 1. Schema Admin
+class AdminCreate(BaseModel):
+    nama: str
+    username: str
+
+class AdminResponse(BaseSchema):
+    id_admin: UUID
+    nama: str
+    username: str
+
+# 2. Schema User
+class UserCreate(BaseModel):
+    nama: str
+    email: str
+    id_admin: UUID
+
+class UserResponse(BaseSchema):
+    id_user: UUID
+    nama: str
+    email: str
+    id_admin: UUID
+
+# 3. Schema Storage Location
+class StorageLocationCreate(BaseModel):
+    nama_lokasi: str
+    jenis_tempat: str
+
+class StorageLocationResponse(BaseSchema):
+    id_location: UUID
+    nama_lokasi: str
+    jenis_tempat: str
+
+# 4. Schema Food Item
+class FoodItemCreate(BaseModel):
+    nama: str
+    jumlah: int
+    tanggal_kadaluwarsa: date
+    id_user: UUID
+    id_location: UUID
+
+class FoodItemResponse(BaseSchema):
+    id_food_item: UUID
+    nama: str
+    jumlah: int
+    tanggal_kadaluwarsa: date
+    id_user: UUID
+    id_location: UUID
+
+# 5. Schema Recipe
+class RecipeCreate(BaseModel):
+    nama_resep: str
+    bahan: str
+    id_user: UUID | None = None
+    id_admin: UUID | None = None
+
+    @model_validator(mode="after")
+    def check_owner(self):
+        if (self.id_user is None) == (self.id_admin is None):
+            raise ValueError(
+                "Resep harus dimiliki User atau Admin, salah satu saja."
+            )
+        return self
+
+class RecipeResponse(BaseSchema):
+    id_recipe: UUID
+    nama_resep: str
+    bahan: str
+    id_user: UUID | None
+    id_admin: UUID | None
+
+# 6. Schema Waste Guide
+class WasteGuideCreate(BaseModel):
+    jenis_sampah: str
+    intruksi: str
+    id_admin: UUID
+
+class WasteGuideResponse(BaseSchema):
+    id_waste_guide: UUID
+    jenis_sampah: str
+    intruksi: str
+    id_admin: UUID
+
+# 7. Schema Notification
+class NotificationCreate(BaseModel):
+    pesan: str
+    tanggal: date
+    status: str
+    id_user: UUID
+
+class NotificationResponse(BaseSchema):
+    id_notification: UUID
+    pesan: str
+    tanggal: date
+    status: str
+    id_user: UUID
+
+# Schema untuk registrasi akun
+class RegisterRequest(BaseModel):
+    nama: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=8)
