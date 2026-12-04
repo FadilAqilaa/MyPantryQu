@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import SplashScreen from './components/SplashScreen';
 import LoginPage from './pages/LoginPage';
 import HomePage from './pages/HomePage';
 import InventarisPage from './pages/InventarisPage';
@@ -34,6 +35,8 @@ const INITIAL_CUSTOM_RECIPES = [
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [showSplash, setShowSplash] = useState(true);
+  const [isFadingSplash, setIsFadingSplash] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [items, setItems] = useState(INITIAL_ITEMS);
@@ -46,6 +49,44 @@ export default function App() {
   const [itemToTrash, setItemToTrash] = useState(null);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isResepAndalanOpen, setIsResepAndalanOpen] = useState(false);
+
+  // Inisialisasi aplikasi & pengecekan sesi (siap disambungkan ke API Backend)
+  useEffect(() => {
+    let isMounted = true;
+
+    const initApp = async () => {
+      // Minimal waktu animasi logo tampil agar transisi halus (1.5 detik)
+      const minSplashDuration = new Promise((resolve) => setTimeout(resolve, 1500));
+
+      // Simulasi pengecekan sesi/koneksi awal (Anggota 5 tinggal ganti baris ini dengan fetch API)
+      const checkBackendSession = new Promise((resolve) => resolve(null));
+
+      try {
+        await Promise.all([minSplashDuration, checkBackendSession]);
+      } finally {
+        if (isMounted) {
+          setIsFadingSplash(true);
+          setTimeout(() => {
+            if (isMounted) setShowSplash(false);
+          }, 500); // Durasi efek fade-out 0.5 detik
+        }
+      }
+    };
+
+    initApp();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Layar pembuka (Splash Screen) dengan animasi logo
+  if (showSplash) {
+    return (
+      <div className="bg-gray-900 min-h-screen">
+        <SplashScreen isFading={isFadingSplash} />
+      </div>
+    );
+  }
 
   // Halaman Login dengan animasi masuk
   if (!user) {
