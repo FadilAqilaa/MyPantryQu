@@ -114,12 +114,6 @@ export default function ResepPage({ items, onOpenAddRecipe }) {
                 onClick={() => setActiveRecipe(resep)}
                 className="bg-white p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] cursor-pointer hover:bg-gray-50 transition-colors"
               >
-                {resep.isFeatured && (
-                  <div className="w-full h-32 bg-[#C6EA8D] rounded-xl mb-3 flex items-center justify-center text-[#2D7A53]/50 text-xs font-medium">
-                    Foto {resep.nama}
-                  </div>
-                )}
-
                 <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {resep.waktu} · {resep.tingkat}
