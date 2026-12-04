@@ -43,6 +43,7 @@ class FoodItem(Base):
     tanggal_kadaluwarsa = Column(Date, nullable=False)
     id_user = Column(UUID(as_uuid=True), ForeignKey("users.id_user"), nullable=False)
     id_location = Column(UUID(as_uuid=True), ForeignKey("storage_locations.id_location"), nullable=False)
+    foto_url = Column(Text, nullable=True)
 
 
 # 5. Model Recipe

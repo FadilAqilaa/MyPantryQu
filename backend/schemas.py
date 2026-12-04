@@ -47,6 +47,7 @@ class FoodItemCreate(BaseModel):
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    foto_url: str | None = None
 
 class FoodItemResponse(BaseSchema):
     id_food_item: UUID
@@ -55,6 +56,7 @@ class FoodItemResponse(BaseSchema):
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    foto_url: str | None = None
 
 # 5. Schema Recipe
 class RecipeCreate(BaseModel):

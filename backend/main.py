@@ -88,7 +88,7 @@ def cek_kedaluwarsa_harian(
 ):
     hari_ini = date.today()
     query = """
-        SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location
+        SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location, foto_url
         FROM public.food_items
     """
     params = {}
