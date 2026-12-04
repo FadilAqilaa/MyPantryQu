@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, ChevronDown } from 'lucide-react';
+import { Plus, ChevronDown, Package } from 'lucide-react';
 
 export default function InventarisPage({ items, onOpenAddModal, onSelectItem }) {
   const [search, setSearch] = useState('');
@@ -102,7 +102,17 @@ export default function InventarisPage({ items, onOpenAddModal, onSelectItem }) 
             className="bg-white p-3.5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex items-center justify-between cursor-pointer hover:bg-gray-50 transition-colors"
           >
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-[#E9F2E8] flex-shrink-0" />
+              {item.foto_url ? (
+                <img
+                  src={item.foto_url}
+                  alt={item.nama}
+                  className="w-12 h-12 rounded-xl object-cover flex-shrink-0 border border-gray-100"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-[#E9F2E8] text-[#2D7A53] flex items-center justify-center flex-shrink-0">
+                  <Package size={20} />
+                </div>
+              )}
               <div>
                 <h3 className="text-sm font-bold text-gray-900">{item.nama}</h3>
                 <p className="text-xs text-gray-500 mt-0.5">
