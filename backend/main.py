@@ -29,6 +29,7 @@ class RecipeCreate(BaseModel):
     bahan: str
     id_user: Optional[str] = None
     id_admin: Optional[str] = ADMIN_ID_DEFAULT
+    langkah_pembuatan: Optional[str] = None
 
 
 class WasteGuideCreate(BaseModel):
@@ -151,7 +152,7 @@ def rekomendasi_zona_kuning(
         resep_rows = (
             conn.execute(
                 text(
-                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin FROM public.recipes"
+                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan FROM public.recipes"
                 )
             )
             .mappings()
@@ -184,7 +185,7 @@ def daftar_resep():
         rows = (
             conn.execute(
                 text(
-                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin FROM public.recipes"
+                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan FROM public.recipes"
                 )
             )
             .mappings()
@@ -200,15 +201,16 @@ def tambah_resep(payload: RecipeCreate):
             row = (
                 conn.execute(
                     text("""
-                        INSERT INTO public.recipes (nama_resep, bahan, id_user, id_admin)
-                        VALUES (:nama_resep, :bahan, CAST(:id_user AS uuid), CAST(:id_admin AS uuid))
-                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin
+                        INSERT INTO public.recipes (nama_resep, bahan, id_user, id_admin, langkah_pembuatan)
+                        VALUES (:nama_resep, :bahan, CAST(:id_user AS uuid), CAST(:id_admin AS uuid), :langkah_pembuatan)
+                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
                     """),
                     {
                         "nama_resep": payload.nama_resep,
                         "bahan": payload.bahan,
                         "id_user": payload.id_user,
                         "id_admin": payload.id_admin or ADMIN_ID_DEFAULT,
+                        "langkah_pembuatan": payload.langkah_pembuatan,
                     },
                 )
                 .mappings()

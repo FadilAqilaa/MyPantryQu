@@ -54,6 +54,7 @@ class Recipe(Base):
     bahan = Column(Text, nullable=False)
     id_user = Column(UUID(as_uuid=True), ForeignKey("users.id_user"), nullable=True)
     id_admin = Column(UUID(as_uuid=True), ForeignKey("admins.id_admin"), nullable=True)
+    langkah_pembuatan = Column(Text, nullable=True)
 
 
 # 6. Model Waste Guide
