@@ -1,29 +1,15 @@
 from datetime import date
-import os
 from typing import Optional
 
-from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from auth_service import register_user
-from database import get_db
+from database import get_db, engine
 from schemas import RegisterRequest
-
-load_dotenv()
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL tidak ditemukan di file .env")
-
-SQLALCHEMY_DATABASE_URL = DATABASE_URL.replace(
-    "postgresql://", "postgresql+psycopg2://", 1
-)
-engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 ADMIN_ID_DEFAULT = "765e677d-9017-4734-bdd6-1c50bce6e6f5"
 
