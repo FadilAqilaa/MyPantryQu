@@ -3,11 +3,15 @@ import os
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
+
+from auth_service import register_user
+from database import get_db
+from schemas import RegisterRequest
 
 load_dotenv()
 
@@ -62,6 +66,31 @@ def cek_koneksi_db():
         raise HTTPException(
             status_code=500, detail=f"Gagal terhubung ke database: {exc}"
         )
+
+
+# --- AUTH (Anggota 3 / Sherly) ---
+@app.post("/auth/register")
+def register(data: RegisterRequest, db: Session = Depends(get_db)):
+    try:
+        user = register_user(db, data)
+
+        return {
+            "message": "Registrasi berhasil. Silakan cek email untuk verifikasi.",
+            "user": {
+                "id_user": str(user.id_user),
+                "nama": user.nama,
+                "email": user.email,
+            },
+        }
+
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Terjadi kesalahan saat melakukan registrasi.",
+        ) from error
 
 
 # --- FR-03: Cek kedaluwarsa harian pada tabel food_items ---
