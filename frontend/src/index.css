@@ -42,3 +42,19 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Animasi Splash Screen Logo Awal */
+@keyframes logoPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-logo-pop {
+  animation: logoPopIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
