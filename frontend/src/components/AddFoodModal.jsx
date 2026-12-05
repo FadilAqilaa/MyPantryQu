@@ -252,12 +252,17 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
                 Acuan masa simpan jenis bahan ini belum ada. Mohon isi perkiraan tanggal
                 kedaluwarsa secara manual.
               </div>
-              <input
-                type="date"
-                value={tglExpManual}
-                onChange={(e) => setTglExpManual(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-[#2D7A53]"
-              />
+              <div>
+                <label className="block text-xs font-bold text-gray-800 mb-1.5">
+                  Perkiraan tanggal kedaluwarsa
+                </label>
+                <input
+                  type="date"
+                  value={tglExpManual}
+                  onChange={(e) => setTglExpManual(e.target.value)}
+                  className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-[#2D7A53]"
+                />
+              </div>
             </div>
           )
         ) : (
