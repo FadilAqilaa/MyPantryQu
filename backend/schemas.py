@@ -25,7 +25,7 @@ class UserCreate(BaseModel):
     id_admin: UUID
 
 class UserResponse(BaseSchema):
-    id_user: UUID
+    id_user: UUID | None = None
     nama: str
     username: str | None
     email: str | None

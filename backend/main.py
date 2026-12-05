@@ -9,6 +9,15 @@ from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from crud import (
+    create_food_item,
+    get_food_items,
+    get_food_item,
+    update_food_item,
+    delete_food_item
+)
+from schemas import FoodItemCreate
+
 from auth_service import (
     register_user,
     authenticate_user,
@@ -115,6 +124,110 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
             "role": role
         }
     }
+    
+    
+# --- FR-01: CRUD Makanan ---
+
+@app.get("/food-items")
+def daftar_makanan(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    foods = get_food_items(db, current_user.id_user)
+
+    return {
+        "total": len(foods),
+        "data": [
+            {
+                "id_food_item": str(f.id_food_item),
+                "nama": f.nama,
+                "jumlah": f.jumlah,
+                "tanggal_kadaluwarsa": f.tanggal_kadaluwarsa,
+                "id_user": str(f.id_user),
+                "id_location": str(f.id_location)
+            }
+            for f in foods
+        ]
+    }
+
+
+@app.get("/food-items/{food_id}")
+def detail_makanan(
+    food_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    return {
+        "id_food_item": str(food.id_food_item),
+        "nama": food.nama,
+        "jumlah": food.jumlah,
+        "tanggal_kadaluwarsa": food.tanggal_kadaluwarsa,
+        "id_user": str(food.id_user),
+        "id_location": str(food.id_location)
+    }
+
+
+@app.post("/food-items", status_code=201)
+def tambah_makanan(
+    payload: FoodItemCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food_data = payload.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+    food = create_food_item(db, food_data)
+
+    return {
+        "message": "Makanan berhasil ditambahkan.",
+        "id_food_item": str(food.id_food_item),
+        "nama": food.nama
+    }
+
+
+@app.put("/food-items/{food_id}")
+def ubah_makanan(
+    food_id: str,
+    payload: FoodItemCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    food_data = payload.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+    updated = update_food_item(db, food, food_data)
+
+    return {
+        "message": "Makanan berhasil diperbarui.",
+        "nama": updated.nama
+    }
+
+
+@app.delete("/food-items/{food_id}")
+def hapus_makanan(
+    food_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    delete_food_item(db, food)
+
+    return {"message": "Makanan berhasil dihapus."}
+
 
 # --- FR-03: Cek kedaluwarsa harian pada tabel food_items ---
 @app.get("/cek-kedaluwarsa-harian")
