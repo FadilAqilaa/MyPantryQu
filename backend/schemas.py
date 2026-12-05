@@ -48,6 +48,7 @@ class FoodItemCreate(BaseModel):
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    foto_url: str | None = None
 
 class FoodItemResponse(BaseSchema):
     id_food_item: UUID
@@ -56,6 +57,7 @@ class FoodItemResponse(BaseSchema):
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    foto_url: str | None = None
 
 # 5. Schema Recipe
 class RecipeCreate(BaseModel):
@@ -63,6 +65,7 @@ class RecipeCreate(BaseModel):
     bahan: str
     id_user: UUID | None = None
     id_admin: UUID | None = None
+    langkah_pembuatan: str | None = None
 
     @model_validator(mode="after")
     def check_owner(self):
@@ -78,6 +81,7 @@ class RecipeResponse(BaseSchema):
     bahan: str
     id_user: UUID | None
     id_admin: UUID | None
+    langkah_pembuatan: str | None = None
 
 # 6. Schema Waste Guide
 class WasteGuideCreate(BaseModel):

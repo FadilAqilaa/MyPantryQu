@@ -1,13 +1,11 @@
 from datetime import date
-import os
 from typing import Optional
 
-from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from crud import (
     create_food_item,
@@ -24,20 +22,8 @@ from auth_service import (
     create_access_token,
     get_current_user
 )
-from database import get_db
+from database import get_db, engine
 from schemas import RegisterRequest, LoginRequest
-
-load_dotenv()
-
-DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL tidak ditemukan di file .env")
-
-SQLALCHEMY_DATABASE_URL = DATABASE_URL.replace(
-    "postgresql://", "postgresql+psycopg2://", 1
-)
-engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 ADMIN_ID_DEFAULT = "765e677d-9017-4734-bdd6-1c50bce6e6f5"
 
@@ -55,7 +41,11 @@ app.add_middleware(
 class RecipeCreate(BaseModel):
     nama_resep: str
     bahan: str
-   
+    id_user: Optional[str] = None
+    id_admin: Optional[str] = ADMIN_ID_DEFAULT
+    langkah_pembuatan: Optional[str] = None
+
+
 class WasteGuideCreate(BaseModel):
     jenis_sampah: str
     intruksi: str
@@ -77,7 +67,7 @@ def cek_koneksi_db():
         )
 
 
-# --- AUTH (Anggota 3 / Sherly) ---
+# --- AUTH ---
 @app.post("/auth/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     try:
@@ -238,7 +228,7 @@ def cek_kedaluwarsa_harian(
     hari_ini = date.today()
 
     query = """
-        SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location
+        SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location, foto_url
         FROM public.food_items
         WHERE id_user = CAST(:id_user AS uuid)
         ORDER BY tanggal_kadaluwarsa ASC
@@ -305,9 +295,9 @@ def rekomendasi_zona_kuning(
         resep_rows = (
             conn.execute(
                 text("""
-                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin
+                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
                     FROM public.recipes
-                    WHERE id_user = CAST(:id_user AS uuid)
+                    WHERE id_user = CAST(:id_user AS uuid) OR id_user IS NULL
                 """),
                 {"id_user": str(current_user.id_user)}
             )
@@ -342,9 +332,9 @@ def daftar_resep(current_user=Depends(get_current_user)):
         rows = (
             conn.execute(
                 text("""
-                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin
+                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
                     FROM public.recipes
-                    WHERE id_user = CAST(:id_user AS uuid)
+                    WHERE id_user = CAST(:id_user AS uuid) OR id_user IS NULL
                 """),
                 {"id_user": str(current_user.id_user)}
             )
@@ -365,16 +355,16 @@ def tambah_resep(
             row = (
                 conn.execute(
                     text("""
-                        INSERT INTO public.recipes
-    (nama_resep, bahan, id_user, id_admin)
-VALUES
-    (:nama_resep, :bahan, CAST(:id_user AS uuid), NULL)
-                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin
+                        INSERT INTO public.recipes (nama_resep, bahan, id_user, id_admin, langkah_pembuatan)
+                        VALUES (:nama_resep, :bahan, CAST(:id_user AS uuid), CAST(:id_admin AS uuid), :langkah_pembuatan)
+                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
                     """),
                     {
                         "nama_resep": payload.nama_resep,
                         "bahan": payload.bahan,
-                        "id_user": str(current_user.id_user)
+                        "id_user": str(current_user.id_user),
+                        "id_admin": payload.id_admin or ADMIN_ID_DEFAULT,
+                        "langkah_pembuatan": payload.langkah_pembuatan,
                     },
                 )
                 .mappings()

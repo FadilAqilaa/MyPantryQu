@@ -13,11 +13,13 @@ import TrashGuideModal from './components/TrashGuideModal';
 import NotificationModal from './components/NotificationModal';
 import ResepAndalanModal from './components/ResepAndalanModal';
 
+const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+
 const INITIAL_ITEMS = [
-  { id: 1, nama: 'Telur', jumlah: '6 pcs', lokasi: 'Kulkas', kategori: 'Protein', sisaHari: 2, tglBeli: '25 Nov', tglKedaluwarsa: '5 Des' },
-  { id: 2, nama: 'Susu', jumlah: '1 liter', lokasi: 'Kulkas', kategori: 'Susu & Olahan', sisaHari: 1, tglBeli: '29 Nov', tglKedaluwarsa: '4 Des' },
-  { id: 3, nama: 'Bayam', jumlah: '1 ikat', lokasi: 'Kulkas', kategori: 'Sayur', sisaHari: 0, tglBeli: '27 Nov', tglKedaluwarsa: '1 Des' },
-  { id: 4, nama: 'Beras', jumlah: '2 kg', lokasi: 'Rak dapur', kategori: 'Karbohidrat', sisaHari: 30, tglBeli: '1 Des', tglKedaluwarsa: '31 Des' },
+  { id: 1, nama: 'Telur', jumlah: '6 pcs', lokasi: 'Kulkas', kategori: 'Protein', sisaHari: 2, tglBeli: '25 Nov', tglKedaluwarsa: '5 Des', foto_url: null },
+  { id: 2, nama: 'Susu', jumlah: '1 liter', lokasi: 'Kulkas', kategori: 'Susu & Olahan', sisaHari: 1, tglBeli: '29 Nov', tglKedaluwarsa: '4 Des', foto_url: null },
+  { id: 3, nama: 'Bayam', jumlah: '1 ikat', lokasi: 'Kulkas', kategori: 'Sayur', sisaHari: 0, tglBeli: '27 Nov', tglKedaluwarsa: '1 Des', foto_url: null },
+  { id: 4, nama: 'Beras', jumlah: '2 kg', lokasi: 'Rak dapur', kategori: 'Karbohidrat', sisaHari: 30, tglBeli: '1 Des', tglKedaluwarsa: '31 Des', foto_url: null },
 ];
 
 const INITIAL_CUSTOM_RECIPES = [
@@ -50,25 +52,22 @@ export default function App() {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isResepAndalanOpen, setIsResepAndalanOpen] = useState(false);
 
-  // Inisialisasi aplikasi & pengecekan sesi (siap disambungkan ke API Backend)
+  // Inisialisasi aplikasi & bangun-kan server Render di latar belakang
   useEffect(() => {
     let isMounted = true;
 
     const initApp = async () => {
-      // Minimal waktu animasi logo tampil agar transisi halus (1.5 detik)
       const minSplashDuration = new Promise((resolve) => setTimeout(resolve, 1500));
-
-      // Simulasi pengecekan sesi/koneksi awal (Anggota 5 tinggal ganti baris ini dengan fetch API)
-      const checkBackendSession = new Promise((resolve) => resolve(null));
+      const wakeUpBackend = fetch(`${API_URL}/`).catch(() => null);
 
       try {
-        await Promise.all([minSplashDuration, checkBackendSession]);
+        await Promise.all([minSplashDuration, wakeUpBackend]);
       } finally {
         if (isMounted) {
           setIsFadingSplash(true);
           setTimeout(() => {
             if (isMounted) setShowSplash(false);
-          }, 500); // Durasi efek fade-out 0.5 detik
+          }, 500);
         }
       }
     };
@@ -79,7 +78,37 @@ export default function App() {
     };
   }, []);
 
-  // Layar pembuka (Splash Screen) dengan animasi logo
+  // Ambil daftar bahan dari Supabase lewat Backend jika user login dengan id_user asli
+  useEffect(() => {
+    if (!user?.id_user) return;
+
+    const fetchFoodItems = async () => {
+      try {
+        const res = await fetch(`${API_URL}/cek-kedaluwarsa-harian?id_user=${user.id_user}`);
+        if (!res.ok) return;
+        const result = await res.json();
+
+        if (Array.isArray(result.data) && result.data.length > 0) {
+          const mappedItems = result.data.map((row) => ({
+            id: row.id_food_item,
+            nama: row.nama,
+            jumlah: `${row.jumlah} pcs`,
+            lokasi: 'Kulkas',
+            kategori: 'Bahan Makanan',
+            sisaHari: row.sisa_hari ?? 3,
+            tglKedaluwarsa: row.tanggal_kadaluwarsa,
+            foto_url: row.foto_url || null,
+          }));
+          setItems(mappedItems);
+        }
+      } catch (err) {
+        console.error('Gagal memuat data inventaris dari server:', err);
+      }
+    };
+
+    fetchFoodItems();
+  }, [user]);
+
   if (showSplash) {
     return (
       <div className="bg-gray-900 min-h-screen">
@@ -88,7 +117,6 @@ export default function App() {
     );
   }
 
-  // Halaman Login dengan animasi masuk
   if (!user) {
     return (
       <div className="bg-gray-900 min-h-screen">
@@ -99,7 +127,6 @@ export default function App() {
     );
   }
 
-  // Halaman Dashboard Admin dengan animasi masuk
   if (isAdminMode) {
     return (
       <div className="animate-page-enter">
@@ -108,7 +135,8 @@ export default function App() {
     );
   }
 
-  const handleSaveFood = (foodData) => {
+  const handleSaveFood = async (foodData) => {
+    // 1. Perbarui state UI langsung agar responsif
     setItems((prev) => {
       const exists = prev.some((item) => item.id === foodData.id);
       if (exists) {
@@ -117,6 +145,26 @@ export default function App() {
       return [foodData, ...prev];
     });
     setEditingItem(null);
+
+    // 2. Jika user memiliki id_user & id_location dari backend, kirim ke POST /food-items
+    if (user?.id_user && user?.default_location_id && !editingItem) {
+      try {
+        await fetch(`${API_URL}/food-items`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nama: foodData.nama,
+            jumlah: foodData.jumlahAngka || 1,
+            tanggal_kadaluwarsa: foodData.tanggal_kadaluwarsa,
+            foto_url: foodData.foto_url || null,
+            id_user: user.id_user,
+            id_location: user.default_location_id,
+          }),
+        });
+      } catch (err) {
+        console.error('Gagal menyinkronkan bahan baru ke backend:', err);
+      }
+    }
   };
 
   const handleDeleteFood = (itemToDelete) => {
@@ -142,7 +190,6 @@ export default function App() {
   return (
     <div className="bg-gray-900 min-h-screen">
       <div className="max-w-md mx-auto min-h-screen bg-[#F8F9F8] relative shadow-2xl overflow-x-hidden">
-        {/* Wrapper dengan key={activeTab} agar animasi berjalan setiap kali berpindah halaman */}
         <div key={activeTab} className="animate-page-enter">
           {activeTab === 'home' && (
             <HomePage
@@ -185,7 +232,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Modal Tambah / Edit Bahan */}
         <AddFoodModal
           isOpen={isAddModalOpen}
           editData={editingItem}
@@ -196,7 +242,6 @@ export default function App() {
           onSave={handleSaveFood}
         />
 
-        {/* Modal Detail Bahan */}
         <DetailFoodModal
           item={selectedItem}
           onClose={() => setSelectedItem(null)}
@@ -211,14 +256,12 @@ export default function App() {
           }}
         />
 
-        {/* Pop-up Edukasi Pemilahan Sampah */}
         <TrashGuideModal
           item={itemToTrash}
           onConfirm={handleDeleteFood}
           onCancel={() => setItemToTrash(null)}
         />
 
-        {/* Modal Riwayat Notifikasi */}
         <NotificationModal
           isOpen={isNotifOpen}
           onClose={() => setIsNotifOpen(false)}
@@ -226,7 +269,6 @@ export default function App() {
           notifEnabled={false}
         />
 
-        {/* Modal Resep Andalan (UC-06) */}
         <ResepAndalanModal
           isOpen={isResepAndalanOpen}
           onClose={() => setIsResepAndalanOpen(false)}

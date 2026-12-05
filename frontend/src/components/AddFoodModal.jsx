@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Check } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { ArrowLeft, Check, Camera, X } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 
 const STORAGE_ESTIMATES = {
   'telur': { 'Rak dapur': 14, 'Kulkas': 21, 'Freezer': -1 },
@@ -27,11 +28,16 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
   const [lokasi, setLokasi] = useState('Kulkas');
   const [jumlah, setJumlah] = useState('4');
   const [satuan, setSatuan] = useState('pcs');
-  const [tglBeli, setTglBeli] = useState('2026-12-01');
+  const [tglBeli, setTglBeli] = useState('2026-12-04');
   const [tidakTahuExp, setTidakTahuExp] = useState(true);
   const [tglExpManual, setTglExpManual] = useState('');
   const [errorNama, setErrorNama] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // State khusus foto
+  const [fileFoto, setFileFoto] = useState(null);
+  const [previewFoto, setPreviewFoto] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     if (editData) {
@@ -41,20 +47,38 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
       const parts = editData.jumlah.split(' ');
       setJumlah(parts[0] || '1');
       setSatuan(parts[1] || 'pcs');
+      setFileFoto(null);
+      setPreviewFoto(editData.foto_url || '');
     } else {
       setNama('');
       setKategori('Sayur');
       setLokasi('Kulkas');
       setJumlah('1');
       setSatuan('pcs');
-      setTglBeli('2026-12-03');
+      setTglBeli('2026-12-04');
       setTidakTahuExp(true);
       setTglExpManual('');
       setErrorNama('');
+      setFileFoto(null);
+      setPreviewFoto('');
     }
   }, [editData, isOpen]);
 
   if (!isOpen) return null;
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileFoto(file);
+    setPreviewFoto(URL.createObjectURL(file));
+  };
+
+  const handleRemoveFoto = (e) => {
+    e.stopPropagation();
+    setFileFoto(null);
+    setPreviewFoto('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const getEstimation = () => {
     const key = Object.keys(STORAGE_ESTIMATES).find((k) =>
@@ -67,7 +91,7 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
   const estDays = getEstimation();
 
   const getFormattedExpDate = (daysToAdd) => {
-    const baseDate = tglBeli ? new Date(tglBeli) : new Date('2026-12-03');
+    const baseDate = tglBeli ? new Date(tglBeli) : new Date('2026-12-04');
     baseDate.setDate(baseDate.getDate() + daysToAdd);
     return baseDate.toLocaleDateString('id-ID', {
       day: 'numeric',
@@ -76,7 +100,13 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
     });
   };
 
-  const handleSubmit = (e) => {
+  const getIsoExpDate = (daysToAdd) => {
+    const baseDate = tglBeli ? new Date(tglBeli) : new Date('2026-12-04');
+    baseDate.setDate(baseDate.getDate() + daysToAdd);
+    return baseDate.toISOString().split('T')[0];
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!nama.trim()) {
       setErrorNama('Nama bahan wajib diisi');
@@ -89,25 +119,56 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
     if (tidakTahuExp && estDays !== null && estDays >= 0) {
       sisaHariFinal = estDays;
     } else if (tglExpManual) {
-      const today = new Date('2026-12-03');
+      const today = new Date('2026-12-04');
       const exp = new Date(tglExpManual);
       sisaHariFinal = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
     }
 
-    setTimeout(() => {
-      onSave({
+    try {
+      // Pertahankan foto lama saat edit jika user tidak memilih file baru
+      let uploadedFotoUrl = previewFoto && !fileFoto ? previewFoto : null;
+
+      // Upload foto baru ke Supabase Storage jika ada file yang dipilih
+      if (fileFoto) {
+        const fileExt = fileFoto.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('food-items-images')
+          .upload(fileName, fileFoto);
+
+        if (uploadError) {
+          throw new Error(`Gagal mengunggah foto: ${uploadError.message}`);
+        }
+
+        const { data: urlData } = supabase.storage
+          .from('food-items-images')
+          .getPublicUrl(fileName);
+
+        uploadedFotoUrl = urlData.publicUrl;
+      }
+
+      await onSave({
         id: editData ? editData.id : Date.now(),
         nama: nama.trim(),
         kategori,
         lokasi,
         jumlah: `${jumlah} ${satuan}`,
+        jumlahAngka: Number(jumlah),
+        satuan,
         tglBeli: getFormattedExpDate(0),
         tglKedaluwarsa: getFormattedExpDate(sisaHariFinal),
+        tanggal_kadaluwarsa: getIsoExpDate(sisaHariFinal),
         sisaHari: sisaHariFinal,
+        foto_url: uploadedFotoUrl,
       });
-      setIsSubmitting(false);
+
       onClose();
-    }, 300);
+    } catch (err) {
+      alert(err.message || 'Terjadi kesalahan saat menyimpan bahan.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -126,8 +187,42 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 pb-8">
-        <div className="border-2 border-dashed border-[#A7D3B9] bg-white rounded-2xl h-32 flex items-center justify-center cursor-pointer hover:bg-emerald-50/40 transition-colors">
-          <span className="text-xs font-medium text-gray-500">+ Foto bahan (opsional)</span>
+        {/* Input tersembunyi untuk pilih gambar */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleFileChange}
+          className="hidden"
+        />
+
+        {/* Kotak Upload & Preview Foto */}
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          className="relative border-2 border-dashed border-[#A7D3B9] bg-white rounded-2xl h-36 flex items-center justify-center cursor-pointer hover:bg-emerald-50/40 transition-colors overflow-hidden"
+        >
+          {previewFoto ? (
+            <>
+              <img
+                src={previewFoto}
+                alt="Preview bahan"
+                className="w-full h-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={handleRemoveFoto}
+                className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white p-1.5 rounded-full transition-colors"
+                title="Hapus foto"
+              >
+                <X size={14} />
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5 text-gray-500">
+              <Camera size={22} className="text-[#2D7A53]" />
+              <span className="text-xs font-medium">+ Foto bahan (opsional)</span>
+            </div>
+          )}
         </div>
 
         <div>

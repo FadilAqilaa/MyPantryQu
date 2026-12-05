@@ -1,192 +1,231 @@
 import React, { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, LogOut, Shield, Check, X } from 'lucide-react';
 
-export default function ProfilPage({ user, onUpdateUser, onOpenNotif, onOpenAdmin, onLogout }) {
-  const [peringatanExp, setPeringatanExp] = useState(true);
-  const [ingatkanHari, setIngatkanHari] = useState('3 hari sebelum kedaluwarsa');
-  const [izinNotif, setIzinNotif] = useState(true);
+export default function ProfilPage({
+  user,
+  onUpdateUser,
+  onOpenNotif,
+  onOpenAdmin,
+  onLogout,
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editNama, setEditNama] = useState(user?.nama || user?.username || '');
+  const [notifKedaluwarsa, setNotifKedaluwarsa] = useState(true);
+  const [izinPerangkat, setIzinPerangkat] = useState(true);
   const [satuanDefault, setSatuanDefault] = useState('pcs');
   const [lokasiDefault, setLokasiDefault] = useState('Kulkas');
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  const handleEditName = () => {
-    const newName = window.prompt('Ubah nama tampilan:', user?.name || 'Kelompok 6');
-    if (newName && newName.trim()) {
-      onUpdateUser({ ...user, name: newName.trim() });
-    }
+  const handleSaveProfile = () => {
+    if (!editNama.trim()) return;
+    onUpdateUser({
+      ...user,
+      nama: editNama.trim(),
+    });
+    setIsEditing(false);
   };
-
-  const toggleSatuan = () => {
-    const list = ['pcs', 'ikat', 'kg', 'gram', 'liter', 'porsi'];
-    const next = list[(list.indexOf(satuanDefault) + 1) % list.length];
-    setSatuanDefault(next);
-  };
-
-  const toggleLokasi = () => {
-    const list = ['Kulkas', 'Freezer', 'Rak dapur'];
-    const next = list[(list.indexOf(lokasiDefault) + 1) % list.length];
-    setLokasiDefault(next);
-  };
-
-  const toggleIngatkan = () => {
-    const list = [
-      '1 hari sebelum kedaluwarsa',
-      '2 hari sebelum kedaluwarsa',
-      '3 hari sebelum kedaluwarsa',
-    ];
-    const next = list[(list.indexOf(ingatkanHari) + 1) % list.length];
-    setIngatkanHari(next);
-  };
-
-  const initialLetter = (user?.name || 'K').charAt(0).toUpperCase();
 
   return (
     <div className="pb-24 px-5 pt-7">
-      <h1 className="text-2xl font-bold text-gray-900 mb-4">Profil</h1>
+      <h1 className="text-2xl font-bold text-gray-800 mb-5">Profil</h1>
 
-      {/* Kartu Identitas User */}
-      <div className="bg-white p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-full bg-[#2D7A53] text-white font-bold text-lg flex items-center justify-center">
-            {initialLetter}
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-gray-900">{user?.name || 'Kelompok 6'}</h2>
-              {user?.role === 'admin' && (
-                <span className="bg-[#E3EFE8] text-[#2D7A53] text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  Admin
-                </span>
-              )}
+      {/* Kartu Profil Pengguna Dinamis */}
+      <div className="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 mb-6">
+        {!isEditing ? (
+          <div className="flex items-center gap-3.5">
+            <div className="w-14 h-14 bg-[#2D7A53] rounded-full flex items-center justify-center text-white text-xl font-bold shrink-0">
+              {(user?.nama || user?.username || 'U').charAt(0).toUpperCase()}
             </div>
-            <p className="text-xs text-gray-500">{user?.email || 'kelompok6@student.upi.edu'}</p>
-          </div>
-        </div>
-        <button
-          onClick={handleEditName}
-          className="px-4 py-1.5 rounded-full border border-gray-200 text-xs font-semibold text-gray-800 hover:bg-gray-50"
-        >
-          Edit
-        </button>
-      </div>
-
-      {/* Seksi Notifikasi */}
-      <h3 className="text-sm font-bold text-gray-900 mb-2.5">Notifikasi</h3>
-      <div className="bg-white rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] divide-y divide-gray-100 mb-6">
-        <div className="p-4 flex items-center justify-between">
-          <span className="text-xs font-bold text-gray-800">Peringatan kedaluwarsa</span>
-          <button
-            type="button"
-            onClick={() => setPeringatanExp(!peringatanExp)}
-            className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-              peringatanExp ? 'bg-[#2D7A53]' : 'bg-gray-300'
-            }`}
-          >
-            <div
-              className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                peringatanExp ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
-        <div
-          onClick={toggleIngatkan}
-          className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
-        >
-          <div>
-            <p className="text-xs font-bold text-gray-800">Ingatkan sebelum</p>
-            <p className="text-[11px] text-gray-500 mt-0.5">{ingatkanHari}</p>
-          </div>
-          <ChevronRight size={16} className="text-gray-400" />
-        </div>
-
-        <div className="p-4 flex items-center justify-between">
-          <span className="text-xs font-bold text-gray-800">Izin notifikasi perangkat</span>
-          <button
-            type="button"
-            onClick={() => setIzinNotif(!izinNotif)}
-            className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-              izinNotif ? 'bg-[#2D7A53]' : 'bg-gray-300'
-            }`}
-          >
-            <div
-              className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                izinNotif ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
-        <div
-          onClick={onOpenNotif}
-          className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
-        >
-          <span className="text-xs font-bold text-[#2D7A53]">Lihat riwayat notifikasi</span>
-          <ChevronRight size={16} className="text-[#2D7A53]" />
-        </div>
-      </div>
-
-      {/* Seksi Preferensi */}
-      <h3 className="text-sm font-bold text-gray-900 mb-2.5">Preferensi</h3>
-      <div className="bg-white rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] divide-y divide-gray-100 mb-6">
-        <div
-          onClick={toggleSatuan}
-          className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
-        >
-          <div>
-            <p className="text-xs font-bold text-gray-800">Satuan default</p>
-            <p className="text-[11px] text-gray-500 mt-0.5">{satuanDefault}</p>
-          </div>
-          <ChevronRight size={16} className="text-gray-400" />
-        </div>
-
-        <div
-          onClick={toggleLokasi}
-          className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
-        >
-          <div>
-            <p className="text-xs font-bold text-gray-800">Lokasi penyimpanan default</p>
-            <p className="text-[11px] text-gray-500 mt-0.5">{lokasiDefault}</p>
-          </div>
-          <ChevronRight size={16} className="text-gray-400" />
-        </div>
-      </div>
-
-      {/* Seksi Akun & Akses Dashboard Admin (Khusus Role Admin) */}
-      <h3 className="text-sm font-bold text-gray-900 mb-2.5">Akun</h3>
-      <div className="bg-white rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] divide-y divide-gray-100 mb-5">
-        <div
-          onClick={() => alert('Pengaturan ubah password akan terhubung ke API Backend.')}
-          className="p-4 flex items-center justify-between cursor-pointer hover:bg-gray-50"
-        >
-          <div>
-            <p className="text-xs font-bold text-gray-800">Pengaturan akun</p>
-            <p className="text-[11px] text-gray-500 mt-0.5">Ubah password, hapus akun</p>
-          </div>
-          <ChevronRight size={16} className="text-gray-400" />
-        </div>
-
-        {user?.role === 'admin' && (
-          <div
-            onClick={onOpenAdmin}
-            className="p-4 flex items-center justify-between cursor-pointer hover:bg-emerald-50/50"
-          >
-            <div>
-              <p className="text-xs font-bold text-[#2D7A53]">Buka Dashboard Admin (Web)</p>
-              <p className="text-[11px] text-gray-500 mt-0.5">Kelola acuan FDA, resep & pengguna</p>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-base font-bold text-gray-800 truncate">
+                {user?.nama || user?.username || 'Pengguna MyPantryQ'}
+              </h2>
+              <p className="text-xs text-gray-500 truncate">
+                @{user?.username || 'pengguna'}
+              </p>
             </div>
-            <ChevronRight size={16} className="text-[#2D7A53]" />
+            <button
+              onClick={() => {
+                setEditNama(user?.nama || user?.username || '');
+                setIsEditing(true);
+              }}
+              className="px-4 py-1.5 rounded-full border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+            >
+              Edit
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <label className="block text-xs font-semibold text-gray-600">Ubah Nama Tampilan</label>
+            <input
+              type="text"
+              value={editNama}
+              onChange={(e) => setEditNama(e.target.value)}
+              className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setIsEditing(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-500 hover:bg-gray-100 flex items-center gap-1"
+              >
+                <X size={14} /> Batal
+              </button>
+              <button
+                onClick={handleSaveProfile}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2D7A53] text-white flex items-center gap-1"
+              >
+                <Check size={14} /> Simpan
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Tombol Keluar */}
+      {/* Bagian Notifikasi */}
+      <h3 className="text-sm font-bold text-gray-800 mb-3">Notifikasi</h3>
+      <div className="bg-white rounded-3xl divide-y divide-gray-100 shadow-sm border border-gray-100 mb-6">
+        <div className="p-4 flex items-center justify-between">
+          <span className="text-sm font-semibold text-gray-700">Peringatan kedaluwarsa</span>
+          <button
+            onClick={() => setNotifKedaluwarsa((prev) => !prev)}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
+              notifKedaluwarsa ? 'bg-[#2D7A53]' : 'bg-gray-300'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                notifKedaluwarsa ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="p-4 flex items-center justify-between">
+          <div>
+            <p className="text-sm font-semibold text-gray-700">Ingatkan sebelum</p>
+            <p className="text-xs text-gray-400 mt-0.5">3 hari sebelum kedaluwarsa</p>
+          </div>
+          <ChevronRight size={18} className="text-gray-400" />
+        </div>
+
+        <div className="p-4 flex items-center justify-between">
+          <span className="text-sm font-semibold text-gray-700">Izin notifikasi perangkat</span>
+          <button
+            onClick={() => setIzinPerangkat((prev) => !prev)}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
+              izinPerangkat ? 'bg-[#2D7A53]' : 'bg-gray-300'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                izinPerangkat ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <button
+          onClick={onOpenNotif}
+          className="w-full p-4 flex items-center justify-between text-left hover:bg-gray-50 transition-colors rounded-b-3xl"
+        >
+          <span className="text-sm font-semibold text-[#2D7A53]">Lihat riwayat notifikasi</span>
+          <ChevronRight size={18} className="text-[#2D7A53]" />
+        </button>
+      </div>
+
+      {/* Bagian Preferensi */}
+      <h3 className="text-sm font-bold text-gray-800 mb-3">Preferensi</h3>
+      <div className="bg-white rounded-3xl divide-y divide-gray-100 shadow-sm border border-gray-100 mb-6">
+        <button
+          onClick={() =>
+            setSatuanDefault((prev) => (prev === 'pcs' ? 'gram' : prev === 'gram' ? 'liter' : 'pcs'))
+          }
+          className="w-full p-4 flex items-center justify-between text-left"
+        >
+          <div>
+            <p className="text-sm font-semibold text-gray-700">Satuan default</p>
+            <p className="text-xs text-gray-400 mt-0.5">{satuanDefault}</p>
+          </div>
+          <ChevronRight size={18} className="text-gray-400" />
+        </button>
+
+        <button
+          onClick={() =>
+            setLokasiDefault((prev) =>
+              prev === 'Kulkas' ? 'Freezer' : prev === 'Freezer' ? 'Rak dapur' : 'Kulkas'
+            )
+          }
+          className="w-full p-4 flex items-center justify-between text-left"
+        >
+          <div>
+            <p className="text-sm font-semibold text-gray-700">Lokasi penyimpanan default</p>
+            <p className="text-xs text-gray-400 mt-0.5">{lokasiDefault}</p>
+          </div>
+          <ChevronRight size={18} className="text-gray-400" />
+        </button>
+      </div>
+
+      {/* Akses Dashboard Admin (Hanya muncul jika role === 'admin') */}
+      {user?.role === 'admin' && (
+        <button
+          onClick={onOpenAdmin}
+          className="w-full mb-3 py-3.5 px-4 bg-[#E8F3ED] text-[#2D7A53] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#d8ece1] transition-colors"
+        >
+          <Shield size={18} />
+          <span>Buka Dashboard Admin</span>
+        </button>
+      )}
+
+      {/* Tombol Keluar (Memunculkan Pop-up Konfirmasi) */}
       <button
-        onClick={onLogout}
-        className="w-full py-3.5 rounded-2xl bg-white border border-red-200 text-[#A93226] font-bold text-sm hover:bg-red-50 transition-colors"
+        onClick={() => setShowLogoutConfirm(true)}
+        className="w-full py-3.5 px-4 bg-red-50 text-red-600 rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
       >
-        Keluar
+        <LogOut size={18} />
+        <span>Keluar dari Akun</span>
       </button>
+
+      {/* Modal Pop-up Konfirmasi Keluar */}
+      {showLogoutConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center px-6 max-w-md mx-auto">
+          <div className="bg-white rounded-3xl p-6 w-full shadow-xl border border-gray-100 animate-logo-pop">
+            <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-4">
+              <LogOut size={24} />
+            </div>
+
+            <h3 className="text-base font-bold text-gray-800 text-center">
+              Keluar dari Akun?
+            </h3>
+            <p className="text-xs text-gray-500 text-center mt-1.5 leading-relaxed">
+              Apakah Anda yakin ingin keluar dari akun{' '}
+              <span className="font-semibold text-gray-700">
+                {user?.nama || user?.username || 'ini'}
+              </span>
+              ? Anda harus masuk kembali untuk mengakses catatan bahan makananmu.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 mt-6">
+              <button
+                type="button"
+                onClick={() => setShowLogoutConfirm(false)}
+                className="py-2.5 px-4 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLogoutConfirm(false);
+                  onLogout();
+                }}
+                className="py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors shadow-sm"
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

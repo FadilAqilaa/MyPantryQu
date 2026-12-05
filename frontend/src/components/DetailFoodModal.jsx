@@ -36,9 +36,17 @@ export default function DetailFoodModal({ item, onClose, onTrashClick, onEditCli
           )}
         </div>
 
-        <div className="w-full h-40 bg-[#E9F2E8] rounded-3xl mb-5 flex items-center justify-center text-[#2D7A53]/40 text-xs font-medium">
-          Foto {item.nama}
-        </div>
+        {item.foto_url ? (
+          <img
+            src={item.foto_url}
+            alt={item.nama}
+            className="w-full h-44 object-cover rounded-3xl mb-5 border border-gray-100 shadow-sm"
+          />
+        ) : (
+          <div className="w-full h-40 bg-[#E9F2E8] rounded-3xl mb-5 flex items-center justify-center text-[#2D7A53]/40 text-xs font-medium">
+            Foto {item.nama}
+          </div>
+        )}
 
         <h2 className="text-2xl font-bold text-gray-900">{item.nama}</h2>
         <p className="text-xs text-gray-500 mt-1 mb-5">
