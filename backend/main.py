@@ -7,9 +7,23 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from auth_service import register_user
+from crud import (
+    create_food_item,
+    get_food_items,
+    get_food_item,
+    update_food_item,
+    delete_food_item
+)
+from schemas import FoodItemCreate
+
+from auth_service import (
+    register_user,
+    authenticate_user,
+    create_access_token,
+    get_current_user
+)
 from database import get_db, engine
-from schemas import RegisterRequest
+from schemas import RegisterRequest, LoginRequest
 
 ADMIN_ID_DEFAULT = "765e677d-9017-4734-bdd6-1c50bce6e6f5"
 
@@ -35,9 +49,7 @@ class RecipeCreate(BaseModel):
 class WasteGuideCreate(BaseModel):
     jenis_sampah: str
     intruksi: str
-    id_admin: Optional[str] = ADMIN_ID_DEFAULT
-
-
+   
 @app.get("/")
 def cek_server():
     return {"status": "Server PantryKu Aktif!"}
@@ -55,18 +67,18 @@ def cek_koneksi_db():
         )
 
 
-# --- AUTH (Anggota 3 / Sherly) ---
+# --- AUTH ---
 @app.post("/auth/register")
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
     try:
         user = register_user(db, data)
 
         return {
-            "message": "Registrasi berhasil. Silakan cek email untuk verifikasi.",
+            "message": "Registrasi berhasil.",
             "user": {
                 "id_user": str(user.id_user),
                 "nama": user.nama,
-                "email": user.email,
+                "username": user.username,
             },
         }
 
@@ -79,23 +91,150 @@ def register(data: RegisterRequest, db: Session = Depends(get_db)):
             detail="Terjadi kesalahan saat melakukan registrasi.",
         ) from error
 
+@app.post("/auth/login")
+def login(data: LoginRequest, db: Session = Depends(get_db)):
+    account, role = authenticate_user(db, data.username, data.password)
+
+    if not account:
+        raise HTTPException(
+            status_code=401,
+            detail="Username atau password salah."
+        )
+
+    access_token = create_access_token(account, role)
+
+    return {
+        "message": "Login berhasil.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": {
+            "id": str(account.id_admin if role == "admin" else account.id_user),
+            "nama": account.nama,
+            "username": account.username,
+            "role": role
+        }
+    }
+    
+    
+# --- FR-01: CRUD Makanan ---
+
+@app.get("/food-items")
+def daftar_makanan(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    foods = get_food_items(db, current_user.id_user)
+
+    return {
+        "total": len(foods),
+        "data": [
+            {
+                "id_food_item": str(f.id_food_item),
+                "nama": f.nama,
+                "jumlah": f.jumlah,
+                "tanggal_kadaluwarsa": f.tanggal_kadaluwarsa,
+                "id_user": str(f.id_user),
+                "id_location": str(f.id_location)
+            }
+            for f in foods
+        ]
+    }
+
+
+@app.get("/food-items/{food_id}")
+def detail_makanan(
+    food_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    return {
+        "id_food_item": str(food.id_food_item),
+        "nama": food.nama,
+        "jumlah": food.jumlah,
+        "tanggal_kadaluwarsa": food.tanggal_kadaluwarsa,
+        "id_user": str(food.id_user),
+        "id_location": str(food.id_location)
+    }
+
+
+@app.post("/food-items", status_code=201)
+def tambah_makanan(
+    payload: FoodItemCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food_data = payload.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+    food = create_food_item(db, food_data)
+
+    return {
+        "message": "Makanan berhasil ditambahkan.",
+        "id_food_item": str(food.id_food_item),
+        "nama": food.nama
+    }
+
+
+@app.put("/food-items/{food_id}")
+def ubah_makanan(
+    food_id: str,
+    payload: FoodItemCreate,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    food_data = payload.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+    updated = update_food_item(db, food, food_data)
+
+    return {
+        "message": "Makanan berhasil diperbarui.",
+        "nama": updated.nama
+    }
+
+
+@app.delete("/food-items/{food_id}")
+def hapus_makanan(
+    food_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    food = get_food_item(db, food_id, current_user.id_user)
+
+    if not food:
+        raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
+
+    delete_food_item(db, food)
+
+    return {"message": "Makanan berhasil dihapus."}
+
 
 # --- FR-03: Cek kedaluwarsa harian pada tabel food_items ---
 @app.get("/cek-kedaluwarsa-harian")
 def cek_kedaluwarsa_harian(
-    id_user: Optional[str] = None,
     hari_ambang: int = Query(default=3, ge=0, le=30),
+    current_user=Depends(get_current_user),
 ):
     hari_ini = date.today()
+
     query = """
         SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location, foto_url
         FROM public.food_items
+        WHERE id_user = CAST(:id_user AS uuid)
+        ORDER BY tanggal_kadaluwarsa ASC
     """
-    params = {}
-    if id_user:
-        query += " WHERE id_user = CAST(:id_user AS uuid)"
-        params["id_user"] = id_user
-    query += " ORDER BY tanggal_kadaluwarsa ASC"
+
+    params = {"id_user": str(current_user.id_user)}
 
     with engine.connect() as conn:
         rows = conn.execute(text(query), params).mappings().all()
@@ -130,10 +269,14 @@ def cek_kedaluwarsa_harian(
 # --- FR-04: Rekomendasi resep berdasarkan bahan "zona_kuning" ---
 @app.get("/rekomendasi-zona-kuning")
 def rekomendasi_zona_kuning(
-    id_user: Optional[str] = None,
     hari_ambang: int = Query(default=3, ge=0, le=30),
+    current_user=Depends(get_current_user),
 ):
-    laporan = cek_kedaluwarsa_harian(id_user=id_user, hari_ambang=hari_ambang)
+    laporan = cek_kedaluwarsa_harian(
+        hari_ambang=hari_ambang,
+        current_user=current_user
+    )
+
     bahan_kuning = [
         item["nama"].strip()
         for item in laporan["data"]
@@ -151,9 +294,12 @@ def rekomendasi_zona_kuning(
     with engine.connect() as conn:
         resep_rows = (
             conn.execute(
-                text(
-                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan FROM public.recipes"
-                )
+                text("""
+                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
+                    FROM public.recipes
+                    WHERE id_user = CAST(:id_user AS uuid) OR id_user IS NULL
+                """),
+                {"id_user": str(current_user.id_user)}
             )
             .mappings()
             .all()
@@ -164,6 +310,7 @@ def rekomendasi_zona_kuning(
         resep_dict = dict(r)
         teks_bahan = (resep_dict.get("bahan") or "").lower()
         cocok = [b for b in bahan_kuning if b.lower() in teks_bahan]
+
         if cocok:
             resep_dict["bahan_cocok"] = cocok
             resep_dict["jumlah_cocok"] = len(cocok)
@@ -180,22 +327,29 @@ def rekomendasi_zona_kuning(
 
 # --- FR-06 & FR-07: Lihat dan tambah resep baru ---
 @app.get("/recipes")
-def daftar_resep():
+def daftar_resep(current_user=Depends(get_current_user)):
     with engine.connect() as conn:
         rows = (
             conn.execute(
-                text(
-                    "SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan FROM public.recipes"
-                )
+                text("""
+                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
+                    FROM public.recipes
+                    WHERE id_user = CAST(:id_user AS uuid) OR id_user IS NULL
+                """),
+                {"id_user": str(current_user.id_user)}
             )
             .mappings()
             .all()
         )
+
     return {"total": len(rows), "data": [dict(r) for r in rows]}
 
 
 @app.post("/recipes", status_code=201)
-def tambah_resep(payload: RecipeCreate):
+def tambah_resep(
+    payload: RecipeCreate,
+    current_user=Depends(get_current_user)
+):
     try:
         with engine.begin() as conn:
             row = (
@@ -208,7 +362,7 @@ def tambah_resep(payload: RecipeCreate):
                     {
                         "nama_resep": payload.nama_resep,
                         "bahan": payload.bahan,
-                        "id_user": payload.id_user,
+                        "id_user": str(current_user.id_user),
                         "id_admin": payload.id_admin or ADMIN_ID_DEFAULT,
                         "langkah_pembuatan": payload.langkah_pembuatan,
                     },
@@ -216,12 +370,14 @@ def tambah_resep(payload: RecipeCreate):
                 .mappings()
                 .first()
             )
+
         return {"status": "sukses", "data": dict(row)}
+
     except Exception as exc:
         raise HTTPException(
-            status_code=400, detail=f"Gagal menambah resep: {exc}"
+            status_code=400,
+            detail=f"Gagal menambah resep: {exc}"
         )
-
 
 # --- FR-05 & FR-09: Lihat dan tambah panduan pengelolaan limbah ---
 @app.get("/waste-guides")
@@ -251,7 +407,7 @@ def tambah_panduan_limbah(payload: WasteGuideCreate):
                     {
                         "jenis_sampah": payload.jenis_sampah,
                         "intruksi": payload.intruksi,
-                        "id_admin": payload.id_admin or ADMIN_ID_DEFAULT,
+                        "id_admin": ADMIN_ID_DEFAULT,
                     },
                 )
                 .mappings()

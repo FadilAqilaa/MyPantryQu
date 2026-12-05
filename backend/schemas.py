@@ -2,7 +2,7 @@
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, model_validator, Field
 
 # Konfigurasi dasar untuk membaca data dari SQLAlchemy
 class BaseSchema(BaseModel):
@@ -21,13 +21,14 @@ class AdminResponse(BaseSchema):
 # 2. Schema User
 class UserCreate(BaseModel):
     nama: str
-    email: str
+    username: str
     id_admin: UUID
 
 class UserResponse(BaseSchema):
-    id_user: UUID
+    id_user: UUID | None = None
     nama: str
-    email: str
+    username: str | None
+    email: str | None
     id_admin: UUID
 
 # 3. Schema Storage Location
@@ -110,6 +111,9 @@ class NotificationResponse(BaseSchema):
 
 # Schema untuk registrasi akun
 class RegisterRequest(BaseModel):
-    nama: str = Field(min_length=1, max_length=100)
-    email: EmailStr
+    username: str = Field(min_length=3, max_length=50)
     password: str = Field(min_length=8)
+    
+class LoginRequest(BaseModel):
+    username: str
+    password: str

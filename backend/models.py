@@ -12,6 +12,7 @@ class Admin(Base):
     id_admin = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     nama = Column(String(100), nullable=False)
     username = Column(String(50), nullable=False, unique=True)
+    password_hash = Column(Text, nullable=True)
 
 
 # 2. Model User
@@ -20,9 +21,10 @@ class User(Base):
 
     id_user = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     nama = Column(String(100), nullable=False)
-    email = Column(String(150), nullable=False, unique=True)
+    username = Column(String(50), nullable=True, unique=True)
+    password_hash = Column(Text, nullable=True)
+    email = Column(String(150), nullable=True)
     id_admin = Column(UUID(as_uuid=True), ForeignKey("admins.id_admin"), nullable=False)
-
 
 # 3. Model Storage Location
 class StorageLocation(Base):
