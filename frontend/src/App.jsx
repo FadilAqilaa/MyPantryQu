@@ -14,7 +14,7 @@ import NotificationModal from './components/NotificationModal';
 import ResepAndalanModal from './components/ResepAndalanModal';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
-const DEFAULT_LOCATION_ID = '00000000-0000-0000-0000-000000000001';
+const FALLBACK_LOCATION_ID = 'd9162426-e92a-4d60-b435-d00000000001';
 
 const INITIAL_ITEMS = [
   { id: 1, nama: 'Telur', jumlah: '6 pcs', lokasi: 'Kulkas', kategori: 'Protein', sisaHari: 2, tglBeli: '25 Nov', tglKedaluwarsa: '5 Des', foto_url: null },
@@ -115,6 +115,22 @@ export default function App() {
         if (foodRes.ok) {
           const foodJson = await foodRes.json();
           const rows = Array.isArray(foodJson.data) ? foodJson.data : [];
+
+          // Ambil id_location valid dari data yang ada di database agar tidak melanggar foreign key
+          const validLocationId =
+            rows.find((r) => r.id_location)?.id_location ||
+            user.default_location_id ||
+            null;
+
+          if (validLocationId && validLocationId !== user.default_location_id) {
+            setUser((prev) => {
+              if (!prev) return prev;
+              const updatedUser = { ...prev, default_location_id: validLocationId };
+              localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedUser));
+              return updatedUser;
+            });
+          }
+
           const mappedItems = rows.map((row) => ({
             id: row.id_food_item,
             nama: row.nama,
@@ -159,7 +175,7 @@ export default function App() {
     };
 
     fetchUserData();
-  }, [user]);
+  }, [user?.access_token]);
 
   if (showSplash) {
     return (
@@ -190,8 +206,15 @@ export default function App() {
   // Simpan / Edit Bahan (POST & PUT /food-items)
   const handleSaveFood = async (foodData) => {
     const isEdit = Boolean(editingItem);
+    const resolvedLocationId =
+      foodData.id_location ||
+      user?.default_location_id ||
+      items.find((i) => i.id_location)?.id_location ||
+      FALLBACK_LOCATION_ID;
+
     const normalizedFood = {
       ...foodData,
+      id_location: resolvedLocationId,
       sisaHari: computeRemainingDays(foodData.tanggal_kadaluwarsa, foodData.sisaHari ?? 3),
     };
 
@@ -213,8 +236,7 @@ export default function App() {
         normalizedFood.tanggal_kadaluwarsa || new Date().toISOString().split('T')[0],
       foto_url: normalizedFood.foto_url || null,
       id_user: user.id_user,
-      id_location:
-        normalizedFood.id_location || user.default_location_id || DEFAULT_LOCATION_ID,
+      id_location: resolvedLocationId,
     };
 
     try {
