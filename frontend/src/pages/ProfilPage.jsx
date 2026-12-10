@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChevronRight, LogOut, Shield, Check, X, Camera, RotateCcw } from 'lucide-react';
 
+const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+
 const DEFAULT_PHOTO_ADJUST = {
   scale: 1,
   offsetX: 0,
@@ -49,7 +51,7 @@ export default function ProfilPage({
   const [editFoto, setEditFoto] = useState(user?.foto_profil || '');
   const [photoAdjust, setPhotoAdjust] = useState(DEFAULT_PHOTO_ADJUST);
   const [formError, setFormError] = useState('');
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedNotice, setSavedNotice] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -73,7 +75,7 @@ export default function ProfilPage({
     setEditFoto(user?.foto_profil || '');
     setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
     setFormError('');
-    setSavedNotice(false);
+    setSavedNotice('');
     setIsEditing(true);
   };
 
@@ -115,6 +117,7 @@ export default function ProfilPage({
     }
 
     setIsSaving(true);
+    setFormError('');
     try {
       let finalFoto = editFoto || null;
       const hasAdjustChange =
@@ -126,21 +129,55 @@ export default function ProfilPage({
         finalFoto = await renderCroppedDataUrl(finalFoto, photoAdjust);
       }
 
+      let finalNama = cleanNama;
+      let finalUsername = cleanUsername;
+      let syncedToServer = false;
+
+      if (user?.access_token) {
+        const res = await fetch(`${API_URL}/users/me`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${user.access_token}`,
+          },
+          body: JSON.stringify({
+            nama: cleanNama,
+            username: cleanUsername,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setFormError(data.detail || 'Gagal menyimpan profil ke server.');
+          return;
+        }
+
+        finalNama = data.user?.nama || cleanNama;
+        finalUsername = data.user?.username || cleanUsername;
+        syncedToServer = true;
+      }
+
       onUpdateUser({
         ...user,
-        nama: cleanNama,
-        username: cleanUsername,
+        nama: finalNama,
+        username: finalUsername,
         foto_profil: finalFoto,
       });
 
-      setEditNama(cleanNama);
-      setEditUsername(cleanUsername);
+      setEditNama(finalNama);
+      setEditUsername(finalUsername);
       setEditFoto(finalFoto || '');
       setFormError('');
       setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
       setIsEditing(false);
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 2500);
+      setSavedNotice(
+        syncedToServer
+          ? 'Tersimpan ke database'
+          : 'Tersimpan di sesi (tanpa token)'
+      );
+      setTimeout(() => setSavedNotice(''), 3000);
+    } catch (err) {
+      setFormError(err?.message || 'Terjadi kesalahan jaringan saat menyimpan profil.');
     } finally {
       setIsSaving(false);
     }
@@ -180,11 +217,11 @@ export default function ProfilPage({
 
   return (
     <div className="pb-24 px-5 pt-7">
-      <div className="flex items-center justify-between mb-5">
+      <div className="flex items-center justify-between gap-2 mb-5">
         <h1 className="text-2xl font-bold text-gray-800">Profil</h1>
         {savedNotice && (
-          <span className="text-xs font-semibold text-[#2D7A53] bg-[#E8F3ED] px-3 py-1 rounded-full">
-            Tersimpan
+          <span className="text-[11px] font-semibold text-[#2D7A53] bg-[#E8F3ED] px-2.5 py-1 rounded-full">
+            {savedNotice}
           </span>
         )}
       </div>
