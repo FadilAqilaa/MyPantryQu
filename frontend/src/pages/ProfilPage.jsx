@@ -18,12 +18,10 @@ function renderCroppedDataUrl(src, adjust, outputSize = 256) {
 
       ctx.clearRect(0, 0, outputSize, outputSize);
 
-      // Fit gambar agar memenuhi kotak persegi secara proporsional sebelum di-zoom/geser
       const baseScale = Math.max(outputSize / img.width, outputSize / img.height);
       const drawW = img.width * baseScale * adjust.scale;
       const drawH = img.height * baseScale * adjust.scale;
 
-      // offsetX & offsetY dalam satuan persen (-50 sampai 50)
       const moveX = (adjust.offsetX / 100) * outputSize;
       const moveY = (adjust.offsetY / 100) * outputSize;
 
@@ -51,6 +49,7 @@ export default function ProfilPage({
   const [editFoto, setEditFoto] = useState(user?.foto_profil || '');
   const [photoAdjust, setPhotoAdjust] = useState(DEFAULT_PHOTO_ADJUST);
   const [formError, setFormError] = useState('');
+  const [savedNotice, setSavedNotice] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -61,11 +60,12 @@ export default function ProfilPage({
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   useEffect(() => {
+    if (isEditing) return;
     setEditNama(user?.nama || user?.username || '');
     setEditUsername(user?.username || '');
     setEditFoto(user?.foto_profil || '');
     setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
-  }, [user]);
+  }, [user, isEditing]);
 
   const openEditForm = () => {
     setEditNama(user?.nama || user?.username || '');
@@ -73,6 +73,7 @@ export default function ProfilPage({
     setEditFoto(user?.foto_profil || '');
     setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
     setFormError('');
+    setSavedNotice(false);
     setIsEditing(true);
   };
 
@@ -101,7 +102,7 @@ export default function ProfilPage({
 
   const handleSaveProfile = async () => {
     const cleanNama = editNama.trim();
-    const cleanUsername = editUsername.trim();
+    const cleanUsername = editUsername.replace(/\s+/g, '').trim();
 
     if (!cleanNama) {
       setFormError('Nama tampilan wajib diisi.');
@@ -110,11 +111,6 @@ export default function ProfilPage({
 
     if (!cleanUsername) {
       setFormError('Username wajib diisi.');
-      return;
-    }
-
-    if (cleanUsername.includes(' ')) {
-      setFormError('Username tidak boleh mengandung spasi.');
       return;
     }
 
@@ -136,9 +132,15 @@ export default function ProfilPage({
         username: cleanUsername,
         foto_profil: finalFoto,
       });
+
+      setEditNama(cleanNama);
+      setEditUsername(cleanUsername);
+      setEditFoto(finalFoto || '');
       setFormError('');
       setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
       setIsEditing(false);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
     } finally {
       setIsSaving(false);
     }
@@ -178,7 +180,14 @@ export default function ProfilPage({
 
   return (
     <div className="pb-24 px-5 pt-7">
-      <h1 className="text-2xl font-bold text-gray-800 mb-5">Profil</h1>
+      <div className="flex items-center justify-between mb-5">
+        <h1 className="text-2xl font-bold text-gray-800">Profil</h1>
+        {savedNotice && (
+          <span className="text-xs font-semibold text-[#2D7A53] bg-[#E8F3ED] px-3 py-1 rounded-full">
+            Tersimpan
+          </span>
+        )}
+      </div>
 
       {/* Kartu Profil Pengguna Dinamis */}
       <div className="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 mb-6">
@@ -349,7 +358,7 @@ export default function ProfilPage({
               <input
                 type="text"
                 value={editUsername}
-                onChange={(e) => setEditUsername(e.target.value)}
+                onChange={(e) => setEditUsername(e.target.value.replace(/\s+/g, ''))}
                 placeholder="username_kamu"
                 className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53]"
               />
