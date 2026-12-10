@@ -1,5 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronRight, LogOut, Shield, Check, X, Camera } from 'lucide-react';
+import { ChevronRight, LogOut, Shield, Check, X, Camera, RotateCcw } from 'lucide-react';
+
+const DEFAULT_PHOTO_ADJUST = {
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+function renderCroppedDataUrl(src, adjust, outputSize = 256) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = outputSize;
+      canvas.height = outputSize;
+      const ctx = canvas.getContext('2d');
+
+      ctx.clearRect(0, 0, outputSize, outputSize);
+
+      // Fit gambar agar memenuhi kotak persegi secara proporsional sebelum di-zoom/geser
+      const baseScale = Math.max(outputSize / img.width, outputSize / img.height);
+      const drawW = img.width * baseScale * adjust.scale;
+      const drawH = img.height * baseScale * adjust.scale;
+
+      // offsetX & offsetY dalam satuan persen (-50 sampai 50)
+      const moveX = (adjust.offsetX / 100) * outputSize;
+      const moveY = (adjust.offsetY / 100) * outputSize;
+
+      const x = (outputSize - drawW) / 2 + moveX;
+      const y = (outputSize - drawH) / 2 + moveY;
+
+      ctx.drawImage(img, x, y, drawW, drawH);
+      resolve(canvas.toDataURL('image/jpeg', 0.88));
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
 
 export default function ProfilPage({
   user,
@@ -11,9 +48,10 @@ export default function ProfilPage({
   const [isEditing, setIsEditing] = useState(false);
   const [editNama, setEditNama] = useState(user?.nama || user?.username || '');
   const [editUsername, setEditUsername] = useState(user?.username || '');
-  const [editEmail, setEditEmail] = useState(user?.email || '');
   const [editFoto, setEditFoto] = useState(user?.foto_profil || '');
+  const [photoAdjust, setPhotoAdjust] = useState(DEFAULT_PHOTO_ADJUST);
   const [formError, setFormError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
 
   const [notifKedaluwarsa, setNotifKedaluwarsa] = useState(true);
@@ -25,15 +63,15 @@ export default function ProfilPage({
   useEffect(() => {
     setEditNama(user?.nama || user?.username || '');
     setEditUsername(user?.username || '');
-    setEditEmail(user?.email || '');
     setEditFoto(user?.foto_profil || '');
+    setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
   }, [user]);
 
   const openEditForm = () => {
     setEditNama(user?.nama || user?.username || '');
     setEditUsername(user?.username || '');
-    setEditEmail(user?.email || '');
     setEditFoto(user?.foto_profil || '');
+    setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
     setFormError('');
     setIsEditing(true);
   };
@@ -47,23 +85,23 @@ export default function ProfilPage({
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      setFormError('Ukuran foto maksimal 2 MB.');
+    if (file.size > 4 * 1024 * 1024) {
+      setFormError('Ukuran foto maksimal 4 MB.');
       return;
     }
 
     const reader = new FileReader();
     reader.onloadend = () => {
       setEditFoto(String(reader.result || ''));
+      setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
       setFormError('');
     };
     reader.readAsDataURL(file);
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     const cleanNama = editNama.trim();
     const cleanUsername = editUsername.trim();
-    const cleanEmail = editEmail.trim();
 
     if (!cleanNama) {
       setFormError('Nama tampilan wajib diisi.');
@@ -80,30 +118,52 @@ export default function ProfilPage({
       return;
     }
 
-    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFormError('Format email tidak valid.');
-      return;
-    }
+    setIsSaving(true);
+    try {
+      let finalFoto = editFoto || null;
+      const hasAdjustChange =
+        photoAdjust.scale !== 1 ||
+        photoAdjust.offsetX !== 0 ||
+        photoAdjust.offsetY !== 0;
 
-    onUpdateUser({
-      ...user,
-      nama: cleanNama,
-      username: cleanUsername,
-      email: cleanEmail,
-      foto_profil: editFoto || null,
-    });
-    setFormError('');
-    setIsEditing(false);
+      if (finalFoto && hasAdjustChange) {
+        finalFoto = await renderCroppedDataUrl(finalFoto, photoAdjust);
+      }
+
+      onUpdateUser({
+        ...user,
+        nama: cleanNama,
+        username: cleanUsername,
+        foto_profil: finalFoto,
+      });
+      setFormError('');
+      setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
+      setIsEditing(false);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const renderAvatar = (src, fallbackName, sizeClass = 'w-14 h-14 text-xl') => {
+  const renderAvatar = (src, fallbackName, sizeClass = 'w-14 h-14 text-xl', adjust = null) => {
     if (src) {
+      const transformStyle = adjust
+        ? {
+            transform: `translate(${adjust.offsetX}%, ${adjust.offsetY}%) scale(${adjust.scale})`,
+            transformOrigin: 'center center',
+          }
+        : undefined;
+
       return (
-        <img
-          src={src}
-          alt={fallbackName}
-          className={`${sizeClass} rounded-full object-cover border border-gray-200 shrink-0`}
-        />
+        <div
+          className={`${sizeClass} rounded-full overflow-hidden border border-gray-200 shrink-0 bg-gray-100`}
+        >
+          <img
+            src={src}
+            alt={fallbackName}
+            style={transformStyle}
+            className="w-full h-full object-cover transition-transform duration-75"
+          />
+        </div>
       );
     }
 
@@ -132,9 +192,6 @@ export default function ProfilPage({
               <p className="text-xs text-gray-500 truncate">
                 @{user?.username || 'pengguna'}
               </p>
-              {user?.email && (
-                <p className="text-xs text-gray-400 truncate mt-0.5">{user.email}</p>
-              )}
             </div>
             <button
               type="button"
@@ -152,34 +209,124 @@ export default function ProfilPage({
               </div>
             )}
 
-            {/* Edit Foto Profil */}
-            <div className="flex items-center gap-3.5 pb-1">
-              {renderAvatar(editFoto, editNama || editUsername, 'w-16 h-16 text-xl')}
-              <div className="flex flex-wrap gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-[#E8F3ED] text-[#2D7A53] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#d8ece1]"
-                >
-                  <Camera size={14} /> Ganti Foto
-                </button>
-                {editFoto && (
+            {/* Edit & Adjust Foto Profil */}
+            <div className="space-y-2.5 pb-1">
+              <div className="flex items-center gap-3.5">
+                {renderAvatar(
+                  editFoto,
+                  editNama || editUsername,
+                  'w-16 h-16 text-xl',
+                  photoAdjust
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    className="hidden"
+                  />
                   <button
                     type="button"
-                    onClick={() => setEditFoto('')}
-                    className="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-600 text-xs font-semibold hover:bg-gray-200"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-[#E8F3ED] text-[#2D7A53] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#d8ece1]"
                   >
-                    Hapus Foto
+                    <Camera size={14} /> {editFoto ? 'Ganti Foto' : 'Pilih Foto'}
                   </button>
-                )}
+                  {editFoto && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditFoto('');
+                        setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-gray-100 text-gray-600 text-xs font-semibold hover:bg-gray-200"
+                    >
+                      Hapus Foto
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {editFoto && (
+                <div className="bg-gray-50 border border-gray-200 rounded-2xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-gray-700">
+                      Sesuaikan Bagian Foto
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoAdjust(DEFAULT_PHOTO_ADJUST)}
+                      className="text-[11px] font-semibold text-[#2D7A53] flex items-center gap-1 hover:underline"
+                    >
+                      <RotateCcw size={12} /> Reset
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-gray-500 mb-0.5">
+                      <span>Zoom</span>
+                      <span>{Math.round(photoAdjust.scale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="2.5"
+                      step="0.05"
+                      value={photoAdjust.scale}
+                      onChange={(e) =>
+                        setPhotoAdjust((prev) => ({
+                          ...prev,
+                          scale: parseFloat(e.target.value),
+                        }))
+                      }
+                      className="w-full accent-[#2D7A53]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-gray-500 mb-0.5">
+                      <span>Geser Horizontal</span>
+                      <span>{photoAdjust.offsetX}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-40"
+                      max="40"
+                      step="1"
+                      value={photoAdjust.offsetX}
+                      onChange={(e) =>
+                        setPhotoAdjust((prev) => ({
+                          ...prev,
+                          offsetX: parseInt(e.target.value, 10),
+                        }))
+                      }
+                      className="w-full accent-[#2D7A53]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-gray-500 mb-0.5">
+                      <span>Geser Vertikal</span>
+                      <span>{photoAdjust.offsetY}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-40"
+                      max="40"
+                      step="1"
+                      value={photoAdjust.offsetY}
+                      onChange={(e) =>
+                        setPhotoAdjust((prev) => ({
+                          ...prev,
+                          offsetY: parseInt(e.target.value, 10),
+                        }))
+                      }
+                      className="w-full accent-[#2D7A53]"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>
@@ -208,24 +355,12 @@ export default function ProfilPage({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">
-                Email
-              </label>
-              <input
-                type="email"
-                value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
-                placeholder="nama@email.com"
-                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53]"
-              />
-            </div>
-
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setFormError('');
+                  setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
                   setIsEditing(false);
                 }}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-500 hover:bg-gray-100 flex items-center gap-1"
@@ -234,10 +369,11 @@ export default function ProfilPage({
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={handleSaveProfile}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2D7A53] text-white flex items-center gap-1"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2D7A53] text-white flex items-center gap-1 disabled:opacity-60"
               >
-                <Check size={14} /> Simpan
+                <Check size={14} /> {isSaving ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </div>
