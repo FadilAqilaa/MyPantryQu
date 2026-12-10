@@ -51,6 +51,16 @@ class WasteGuideCreate(BaseModel):
     intruksi: str
 
 
+def _extract_user_id(current_user) -> str:
+    if isinstance(current_user, dict):
+        uid = current_user.get("id_user") or current_user.get("id")
+    else:
+        uid = getattr(current_user, "id_user", None) or getattr(current_user, "id", None)
+    if not uid:
+        raise HTTPException(status_code=401, detail="ID pengguna tidak ditemukan pada token.")
+    return str(uid)
+
+
 @app.get("/")
 def cek_server():
     return {"status": "Server PantryKu Aktif!"}
@@ -100,7 +110,7 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
     if not account:
         raise HTTPException(
             status_code=401,
-            detail="Username atau password salah.",
+            detail="Username atau password salah."
         )
 
     access_token = create_access_token(account, role)
@@ -121,49 +131,68 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 @app.put("/users/me")
 def update_my_profile(
     payload: dict,
-    db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    uid = _extract_user_id(current_user)
     clean_nama = (payload.get("nama") or "").strip()
     clean_username = (payload.get("username") or "").replace(" ", "").strip()
 
-    if clean_nama:
-        current_user.nama = clean_nama
-
-    if clean_username:
-        existing = (
-            db.query(type(current_user))
-            .filter(
-                type(current_user).username == clean_username,
-                type(current_user).id_user != current_user.id_user,
-            )
-            .first()
-        )
-        if existing:
-            raise HTTPException(
-                status_code=400,
-                detail="Username sudah digunakan akun lain.",
-            )
-        current_user.username = clean_username
+    if not clean_nama and not clean_username:
+        raise HTTPException(status_code=400, detail="Nama atau username wajib diisi.")
 
     try:
-        db.commit()
-        db.refresh(current_user)
+        with engine.begin() as conn:
+            if clean_username:
+                dup = conn.execute(
+                    text("""
+                        SELECT 1
+                        FROM public.users
+                        WHERE username = :username
+                          AND id_user <> CAST(:uid AS uuid)
+                        LIMIT 1
+                    """),
+                    {"username": clean_username, "uid": uid},
+                ).first()
+                if dup:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Username sudah digunakan akun lain.",
+                    )
+
+            row = conn.execute(
+                text("""
+                    UPDATE public.users
+                    SET
+                        nama = COALESCE(:nama, nama),
+                        username = COALESCE(:username, username)
+                    WHERE id_user = CAST(:uid AS uuid)
+                    RETURNING id_user, nama, username
+                """),
+                {
+                    "nama": clean_nama or None,
+                    "username": clean_username or None,
+                    "uid": uid,
+                },
+            ).mappings().first()
+
+            if not row:
+                raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+
+        return {
+            "message": "Profil berhasil diperbarui.",
+            "user": {
+                "id": str(row["id_user"]),
+                "nama": row["nama"],
+                "username": row["username"],
+            },
+        }
+    except HTTPException:
+        raise
     except Exception as exc:
-        db.rollback()
         raise HTTPException(
             status_code=500,
-            detail=f"Gagal memperbarui profil: {exc}",
+            detail=f"Gagal memperbarui profil di database: {exc}",
         )
-
-    return {
-        "message": "Profil berhasil diperbarui.",
-        "user": {
-            "id": str(current_user.id_user),
-            "nama": current_user.nama,
-            "username": current_user.username,
-        },
-    }
 
 
 # --- FR-01: CRUD Makanan ---
