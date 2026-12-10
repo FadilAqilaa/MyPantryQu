@@ -36,6 +36,17 @@ const INITIAL_CUSTOM_RECIPES = [
   },
 ];
 
+function computeRemainingDays(dateStr, fallbackDays = 3) {
+  if (!dateStr) return fallbackDays;
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return fallbackDays;
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffMs = parsed.getTime() - todayStart.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
 export default function App() {
   const [user, setUser] = useState(() => {
     try {
@@ -99,7 +110,7 @@ export default function App() {
 
     const fetchUserData = async () => {
       try {
-        // 1. Ambil daftar bahan makanan & status kedaluwarsa (sinkron penuh dengan DB, termasuk saat kosong)
+        // 1. Ambil daftar bahan makanan & hitung sisa hari akurat dari tanggal_kadaluwarsa
         const foodRes = await fetch(`${API_URL}/cek-kedaluwarsa-harian`, { headers });
         if (foodRes.ok) {
           const foodJson = await foodRes.json();
@@ -111,7 +122,7 @@ export default function App() {
             jumlahAngka: row.jumlah,
             lokasi: 'Kulkas',
             kategori: 'Bahan Makanan',
-            sisaHari: row.sisa_hari ?? 3,
+            sisaHari: computeRemainingDays(row.tanggal_kadaluwarsa, row.sisa_hari ?? 3),
             tglKedaluwarsa: row.tanggal_kadaluwarsa,
             tanggal_kadaluwarsa: row.tanggal_kadaluwarsa,
             id_location: row.id_location,
@@ -179,31 +190,36 @@ export default function App() {
   // Simpan / Edit Bahan (POST & PUT /food-items)
   const handleSaveFood = async (foodData) => {
     const isEdit = Boolean(editingItem);
+    const normalizedFood = {
+      ...foodData,
+      sisaHari: computeRemainingDays(foodData.tanggal_kadaluwarsa, foodData.sisaHari ?? 3),
+    };
 
     setItems((prev) => {
-      const exists = prev.some((item) => item.id === foodData.id);
+      const exists = prev.some((item) => item.id === normalizedFood.id);
       if (exists) {
-        return prev.map((item) => (item.id === foodData.id ? foodData : item));
+        return prev.map((item) => (item.id === normalizedFood.id ? normalizedFood : item));
       }
-      return [foodData, ...prev];
+      return [normalizedFood, ...prev];
     });
     setEditingItem(null);
 
     if (!user?.access_token) return;
 
     const payload = {
-      nama: foodData.nama,
-      jumlah: Number(foodData.jumlahAngka) || parseInt(foodData.jumlah, 10) || 1,
+      nama: normalizedFood.nama,
+      jumlah: Number(normalizedFood.jumlahAngka) || parseInt(normalizedFood.jumlah, 10) || 1,
       tanggal_kadaluwarsa:
-        foodData.tanggal_kadaluwarsa || new Date().toISOString().split('T')[0],
-      foto_url: foodData.foto_url || null,
+        normalizedFood.tanggal_kadaluwarsa || new Date().toISOString().split('T')[0],
+      foto_url: normalizedFood.foto_url || null,
       id_user: user.id_user,
-      id_location: foodData.id_location || user.default_location_id || DEFAULT_LOCATION_ID,
+      id_location:
+        normalizedFood.id_location || user.default_location_id || DEFAULT_LOCATION_ID,
     };
 
     try {
-      if (isEdit && typeof foodData.id === 'string') {
-        const res = await fetch(`${API_URL}/food-items/${foodData.id}`, {
+      if (isEdit && typeof normalizedFood.id === 'string') {
+        const res = await fetch(`${API_URL}/food-items/${normalizedFood.id}`, {
           method: 'PUT',
           headers: getAuthHeaders(user.access_token),
           body: JSON.stringify(payload),
@@ -222,7 +238,7 @@ export default function App() {
           if (created.id_food_item) {
             setItems((prev) =>
               prev.map((item) =>
-                item.id === foodData.id ? { ...item, id: created.id_food_item } : item
+                item.id === normalizedFood.id ? { ...item, id: created.id_food_item } : item
               )
             );
           }
