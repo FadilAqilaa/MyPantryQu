@@ -14,7 +14,7 @@ import NotificationModal from './components/NotificationModal';
 import ResepAndalanModal from './components/ResepAndalanModal';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
-const FALLBACK_LOCATION_ID = 'd9162426-e92a-4d60-b435-d00000000001';
+const FALLBACK_LOCATION_ID = 'd9162426-e92a-4d60-b435-dd96042d0ed3';
 
 const INITIAL_ITEMS = [
   { id: 1, nama: 'Telur', jumlah: '6 pcs', lokasi: 'Kulkas', kategori: 'Protein', sisaHari: 2, tglBeli: '25 Nov', tglKedaluwarsa: '5 Des', foto_url: null },
@@ -116,7 +116,6 @@ export default function App() {
           const foodJson = await foodRes.json();
           const rows = Array.isArray(foodJson.data) ? foodJson.data : [];
 
-          // Ambil id_location valid dari data yang ada di database agar tidak melanggar foreign key
           const validLocationId =
             rows.find((r) => r.id_location)?.id_location ||
             user.default_location_id ||
