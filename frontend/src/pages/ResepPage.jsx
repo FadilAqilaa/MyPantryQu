@@ -44,7 +44,7 @@ const DUMMY_RECIPES = [
   },
 ];
 
-export default function ResepPage({ items, onOpenAddRecipe }) {
+export default function ResepPage({ items, customRecipes = [], serverRecipes = [], onOpenAddRecipe }) {
   const [selectedFilter, setSelectedFilter] = useState('Semua');
   const [activeRecipe, setActiveRecipe] = useState(null);
 
@@ -52,9 +52,20 @@ export default function ResepPage({ items, onOpenAddRecipe }) {
   const filterTags = ['Semua', ...yellowItems.map((i) => i.nama)];
   const inventoryNames = items.map((i) => i.nama.toLowerCase());
 
-  const filteredRecipes = DUMMY_RECIPES.filter((resep) => {
+  // Gabungkan resep dari server (jika ada), resep andalan user, dan resep bawaan
+  const allRecipes = [
+    ...serverRecipes,
+    ...customRecipes,
+    ...DUMMY_RECIPES.filter(
+      (dummy) =>
+        !serverRecipes.some((sr) => sr.nama.toLowerCase() === dummy.nama.toLowerCase()) &&
+        !customRecipes.some((cr) => cr.nama.toLowerCase() === dummy.nama.toLowerCase())
+    ),
+  ];
+
+  const filteredRecipes = allRecipes.filter((resep) => {
     if (selectedFilter === 'Semua') return true;
-    return resep.bahanUtama.includes(selectedFilter.toLowerCase());
+    return resep.bahanUtama.some((b) => b.includes(selectedFilter.toLowerCase()));
   });
 
   return (
@@ -105,7 +116,7 @@ export default function ResepPage({ items, onOpenAddRecipe }) {
             );
             const kurangBahan = [
               ...resep.bahanUtama.filter((b) => !adaBahan.includes(b)),
-              ...resep.bahanTambahan,
+              ...(resep.bahanTambahan || []),
             ];
 
             return (
@@ -116,7 +127,7 @@ export default function ResepPage({ items, onOpenAddRecipe }) {
               >
                 <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {resep.waktu} · {resep.tingkat}
+                  {resep.waktu || '15 menit'} · {resep.tingkat || 'Mudah'}
                 </p>
 
                 <p className="text-xs text-gray-600 mt-1">
@@ -141,11 +152,11 @@ export default function ResepPage({ items, onOpenAddRecipe }) {
           <div className="bg-white w-full rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto animate-sheet-up">
             <h3 className="text-xl font-bold text-gray-900">{activeRecipe.nama}</h3>
             <p className="text-xs text-gray-500 mt-1 mb-4">
-              {activeRecipe.waktu} · {activeRecipe.tingkat}
+              {activeRecipe.waktu || '15 menit'} · {activeRecipe.tingkat || 'Mudah'}
             </p>
             <h4 className="text-xs font-bold text-gray-800 mb-2">Cara Membuat:</h4>
             <ol className="list-decimal list-inside space-y-2 text-xs text-gray-700 mb-6">
-              {activeRecipe.langkah.map((step, idx) => (
+              {(activeRecipe.langkah || []).map((step, idx) => (
                 <li key={idx} className="leading-relaxed">{step}</li>
               ))}
             </ol>
