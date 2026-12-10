@@ -99,50 +99,48 @@ export default function App() {
 
     const fetchUserData = async () => {
       try {
-        // 1. Ambil daftar bahan makanan & status kedaluwarsa
+        // 1. Ambil daftar bahan makanan & status kedaluwarsa (sinkron penuh dengan DB, termasuk saat kosong)
         const foodRes = await fetch(`${API_URL}/cek-kedaluwarsa-harian`, { headers });
         if (foodRes.ok) {
           const foodJson = await foodRes.json();
-          if (Array.isArray(foodJson.data) && foodJson.data.length > 0) {
-            const mappedItems = foodJson.data.map((row) => ({
-              id: row.id_food_item,
-              nama: row.nama,
-              jumlah: `${row.jumlah} pcs`,
-              jumlahAngka: row.jumlah,
-              lokasi: 'Kulkas',
-              kategori: 'Bahan Makanan',
-              sisaHari: row.sisa_hari ?? 3,
-              tglKedaluwarsa: row.tanggal_kadaluwarsa,
-              tanggal_kadaluwarsa: row.tanggal_kadaluwarsa,
-              id_location: row.id_location,
-              foto_url: row.foto_url || null,
-            }));
-            setItems(mappedItems);
-          }
+          const rows = Array.isArray(foodJson.data) ? foodJson.data : [];
+          const mappedItems = rows.map((row) => ({
+            id: row.id_food_item,
+            nama: row.nama,
+            jumlah: `${row.jumlah} pcs`,
+            jumlahAngka: row.jumlah,
+            lokasi: 'Kulkas',
+            kategori: 'Bahan Makanan',
+            sisaHari: row.sisa_hari ?? 3,
+            tglKedaluwarsa: row.tanggal_kadaluwarsa,
+            tanggal_kadaluwarsa: row.tanggal_kadaluwarsa,
+            id_location: row.id_location,
+            foto_url: row.foto_url || null,
+          }));
+          setItems(mappedItems);
         }
 
         // 2. Ambil daftar resep dari backend
         const recipeRes = await fetch(`${API_URL}/recipes`, { headers });
         if (recipeRes.ok) {
           const recipeJson = await recipeRes.json();
-          if (Array.isArray(recipeJson.data) && recipeJson.data.length > 0) {
-            const mappedRecipes = recipeJson.data.map((r) => ({
-              id: r.id_recipe,
-              nama: r.nama_resep,
-              waktu: '15 menit',
-              tingkat: 'Mudah',
-              bahanUtama: (r.bahan || '')
-                .split(',')
-                .map((b) => b.trim().toLowerCase())
-                .filter(Boolean),
-              bahanTambahan: [],
-              isFeatured: false,
-              langkah: r.langkah_pembuatan
-                ? r.langkah_pembuatan.split('\n').filter(Boolean)
-                : ['Siapkan semua bahan dan masak hingga matang sesuai selera.'],
-            }));
-            setServerRecipes(mappedRecipes);
-          }
+          const recipeRows = Array.isArray(recipeJson.data) ? recipeJson.data : [];
+          const mappedRecipes = recipeRows.map((r) => ({
+            id: r.id_recipe,
+            nama: r.nama_resep,
+            waktu: '15 menit',
+            tingkat: 'Mudah',
+            bahanUtama: (r.bahan || '')
+              .split(',')
+              .map((b) => b.trim().toLowerCase())
+              .filter(Boolean),
+            bahanTambahan: [],
+            isFeatured: false,
+            langkah: r.langkah_pembuatan
+              ? r.langkah_pembuatan.split('\n').filter(Boolean)
+              : ['Siapkan semua bahan dan masak hingga matang sesuai selera.'],
+          }));
+          setServerRecipes(mappedRecipes);
         }
       } catch (err) {
         console.error('Gagal menyinkronkan data dari backend:', err);
@@ -205,11 +203,14 @@ export default function App() {
 
     try {
       if (isEdit && typeof foodData.id === 'string') {
-        await fetch(`${API_URL}/food-items/${foodData.id}`, {
+        const res = await fetch(`${API_URL}/food-items/${foodData.id}`, {
           method: 'PUT',
           headers: getAuthHeaders(user.access_token),
           body: JSON.stringify(payload),
         });
+        if (!res.ok) {
+          console.error('Server gagal mengupdate bahan:', await res.text());
+        }
       } else {
         const res = await fetch(`${API_URL}/food-items`, {
           method: 'POST',
@@ -225,6 +226,8 @@ export default function App() {
               )
             );
           }
+        } else {
+          console.error('Server gagal menambah bahan:', await res.text());
         }
       }
     } catch (err) {
@@ -240,10 +243,13 @@ export default function App() {
 
     if (user?.access_token && typeof itemToDelete.id === 'string') {
       try {
-        await fetch(`${API_URL}/food-items/${itemToDelete.id}`, {
+        const res = await fetch(`${API_URL}/food-items/${itemToDelete.id}`, {
           method: 'DELETE',
           headers: getAuthHeaders(user.access_token),
         });
+        if (!res.ok) {
+          console.error('Server gagal menghapus bahan:', await res.text());
+        }
       } catch (err) {
         console.error('Gagal menghapus bahan di backend:', err);
       }
@@ -262,7 +268,7 @@ export default function App() {
 
     if (user?.access_token) {
       try {
-        await fetch(`${API_URL}/recipes`, {
+        const res = await fetch(`${API_URL}/recipes`, {
           method: 'POST',
           headers: getAuthHeaders(user.access_token),
           body: JSON.stringify({
@@ -271,6 +277,9 @@ export default function App() {
             langkah_pembuatan: recipeData.langkah.join('\n'),
           }),
         });
+        if (!res.ok) {
+          console.error('Server gagal menyimpan resep:', await res.text());
+        }
       } catch (err) {
         console.error('Gagal menyimpan resep ke backend:', err);
       }
