@@ -242,7 +242,7 @@ export default function LoginPage({ onLogin }) {
                   type="text"
                   value={nama}
                   onChange={(e) => setNama(e.target.value)}
-                  placeholder="Contoh: Fadil Aqila"
+                  placeholder="Contoh: MyPantryQ"
                   className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53] focus:bg-white transition-colors"
                 />
               </div>
@@ -262,7 +262,7 @@ export default function LoginPage({ onLogin }) {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={isRegisterMode ? 'Contoh: fadil25' : 'Masukkan username'}
+                placeholder={isRegisterMode ? 'Contoh: mypantryq' : 'Masukkan username'}
                 className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53] focus:bg-white transition-colors"
               />
             </div>
