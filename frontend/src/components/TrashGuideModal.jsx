@@ -1,7 +1,38 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+
+const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
 
 export default function TrashGuideModal({ item, onConfirm, onCancel }) {
+  const [guides, setGuides] = useState([]);
+
+  useEffect(() => {
+    if (!item) return;
+
+    const fetchWasteGuides = async () => {
+      try {
+        const res = await fetch(`${API_URL}/waste-guides`);
+        if (!res.ok) return;
+        const result = await res.json();
+        if (Array.isArray(result.data) && result.data.length > 0) {
+          setGuides(result.data);
+        }
+      } catch {
+        // Gunakan fallback teks lokal jika backend sedang offline
+      }
+    };
+
+    fetchWasteGuides();
+  }, [item]);
+
   if (!item) return null;
+
+  const organikGuide = guides.find((g) =>
+    (g.jenis_sampah || '').toLowerCase().includes('organik') &&
+    !(g.jenis_sampah || '').toLowerCase().includes('anorganik')
+  );
+  const anorganikGuide = guides.find((g) =>
+    (g.jenis_sampah || '').toLowerCase().includes('anorganik')
+  );
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto">
@@ -22,14 +53,16 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
           <div className="bg-[#E5F2EB] p-3.5 rounded-2xl">
             <h3 className="text-xs font-bold text-[#2D7A53] mb-1">Organik</h3>
             <p className="text-[11px] text-gray-700 leading-relaxed">
-              Sisa {item.nama.toLowerCase()} masuk tempat sampah hijau atau kompos.
+              {organikGuide?.intruksi ||
+                `Sisa ${item.nama.toLowerCase()} masuk tempat sampah hijau atau kompos.`}
             </p>
           </div>
 
           <div className="bg-[#E6EFF8] p-3.5 rounded-2xl">
             <h3 className="text-xs font-bold text-[#285A8C] mb-1">Anorganik</h3>
             <p className="text-[11px] text-gray-700 leading-relaxed">
-              Plastik pembungkus dibilas lalu ke tempat sampah kuning.
+              {anorganikGuide?.intruksi ||
+                'Plastik pembungkus dibilas lalu ke tempat sampah kuning.'}
             </p>
           </div>
         </div>

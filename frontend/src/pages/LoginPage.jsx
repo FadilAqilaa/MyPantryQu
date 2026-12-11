@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Leaf, Check, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-react';
 
+const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
 const STORAGE_KEY = 'mypantryq_registered_users';
+export const SESSION_STORAGE_KEY = 'mypantryq_active_session';
 
-// Akun bawaan untuk kebutuhan demo/testing awal (password 11 karakter)
 const DEFAULT_ACCOUNTS = [
   {
     username: 'kelompok6',
@@ -14,10 +15,12 @@ const DEFAULT_ACCOUNTS = [
 
 export default function LoginPage({ onLogin }) {
   const [isRegisterMode, setIsRegisterMode] = useState(false);
+  const [nama, setNama] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const getSavedAccounts = () => {
     try {
@@ -30,12 +33,18 @@ export default function LoginPage({ onLogin }) {
     }
   };
 
-  const handleSubmit = (e) => {
+  const completeLogin = (userPayload) => {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(userPayload));
+    onLogin(userPayload);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
     const cleanUsername = username.trim();
     const cleanPassword = password.trim();
+    const cleanNama = nama.trim() || cleanUsername;
 
     if (!cleanUsername || !cleanPassword) {
       setErrorMsg('Username dan kata sandi wajib diisi.');
@@ -47,8 +56,6 @@ export default function LoginPage({ onLogin }) {
       return;
     }
 
-    const accounts = getSavedAccounts();
-
     if (isRegisterMode) {
       if (cleanUsername.length < 3) {
         setErrorMsg('Username minimal 3 karakter.');
@@ -58,53 +65,107 @@ export default function LoginPage({ onLogin }) {
         setErrorMsg('Kata sandi minimal 8 karakter.');
         return;
       }
+    }
 
-      // Cek apakah username sudah dipakai
-      const isAlreadyRegistered = accounts.some(
-        (acc) => acc.username.toLowerCase() === cleanUsername.toLowerCase()
-      );
-      if (isAlreadyRegistered) {
-        setErrorMsg('Username sudah digunakan. Silakan pilih username lain.');
+    setIsLoading(true);
+
+    try {
+      if (isRegisterMode) {
+        // 1. Register ke Backend FastAPI
+        const regRes = await fetch(`${API_URL}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nama: cleanNama,
+            username: cleanUsername,
+            password: cleanPassword,
+          }),
+        });
+
+        const regData = await regRes.json().catch(() => ({}));
+        if (!regRes.ok) {
+          throw new Error(regData.detail || 'Gagal mendaftar akun baru.');
+        }
+
+        // 2. Langsung login otomatis setelah register untuk mendapatkan access_token
+        const loginRes = await fetch(`${API_URL}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: cleanUsername,
+            password: cleanPassword,
+          }),
+        });
+
+        const loginData = await loginRes.json().catch(() => ({}));
+        if (loginRes.ok && loginData.access_token) {
+          completeLogin({
+            id_user: loginData.user?.id || regData.user?.id_user,
+            nama: loginData.user?.nama || cleanNama,
+            username: loginData.user?.username || cleanUsername,
+            role: loginData.user?.role || 'user',
+            access_token: loginData.access_token,
+          });
+          return;
+        }
+
+        completeLogin({
+          id_user: regData.user?.id_user,
+          nama: cleanNama,
+          username: cleanUsername,
+          role: 'user',
+          access_token: null,
+        });
         return;
       }
 
-      // Simpan akun baru ke localStorage (selalu role: 'user')
-      const newUser = {
-        username: cleanUsername,
-        password: cleanPassword,
-        role: 'user',
-      };
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...accounts, newUser]));
-
-      onLogin({
-        nama: newUser.username,
-        username: newUser.username,
-        role: newUser.role,
+      // Mode Login ke Backend FastAPI
+      const res = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: cleanUsername,
+          password: cleanPassword,
+        }),
       });
-      return;
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.access_token) {
+        completeLogin({
+          id_user: data.user?.id,
+          nama: data.user?.nama || cleanUsername,
+          username: data.user?.username || cleanUsername,
+          role: data.user?.role || 'user',
+          access_token: data.access_token,
+        });
+        return;
+      }
+
+      // Fallback cek akun demo lokal (misal kelompok6) jika belum ada di DB
+      const accounts = getSavedAccounts();
+      const localMatch = accounts.find(
+        (acc) =>
+          acc.username.toLowerCase() === cleanUsername.toLowerCase() &&
+          acc.password === cleanPassword
+      );
+
+      if (localMatch) {
+        completeLogin({
+          nama: localMatch.username,
+          username: localMatch.username,
+          role: localMatch.role,
+          access_token: null,
+        });
+        return;
+      }
+
+      throw new Error(data.detail || 'Username atau kata sandi salah.');
+    } catch (err) {
+      setErrorMsg(err.message || 'Terjadi kesalahan koneksi ke server.');
+    } finally {
+      setIsLoading(false);
     }
-
-    // Mode Masuk (Login): wajib cocok dengan akun terdaftar
-    const matchedAccount = accounts.find(
-      (acc) => acc.username.toLowerCase() === cleanUsername.toLowerCase()
-    );
-
-    if (!matchedAccount) {
-      setErrorMsg('Username tidak ditemukan. Silakan buat akun terlebih dahulu.');
-      return;
-    }
-
-    if (matchedAccount.password !== cleanPassword) {
-      setErrorMsg('Kata sandi salah. Silakan periksa kembali.');
-      return;
-    }
-
-    onLogin({
-      nama: matchedAccount.username,
-      username: matchedAccount.username,
-      role: matchedAccount.role,
-    });
   };
 
   const toggleMode = () => {
@@ -114,7 +175,6 @@ export default function LoginPage({ onLogin }) {
 
   return (
     <div className="max-w-md mx-auto min-h-screen bg-[#F8F9F8] flex flex-col justify-center px-6 py-10 shadow-2xl">
-      {/* Header & Logo */}
       <div className="flex flex-col items-center text-center mb-8">
         <div className="w-16 h-16 bg-[#2D7A53] rounded-2xl flex items-center justify-center relative shadow-md mb-4">
           <Leaf className="text-white" size={32} />
@@ -129,9 +189,7 @@ export default function LoginPage({ onLogin }) {
         </p>
       </div>
 
-      {/* Card Form */}
       <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100">
-        {/* Tab Switcher Masuk / Buat Akun */}
         <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-xl mb-6">
           <button
             type="button"
@@ -170,7 +228,27 @@ export default function LoginPage({ onLogin }) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Input Username */}
+          {isRegisterMode && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                Nama Lengkap
+              </label>
+              <div className="relative">
+                <User
+                  size={18}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+                />
+                <input
+                  type="text"
+                  value={nama}
+                  onChange={(e) => setNama(e.target.value)}
+                  placeholder="Contoh: MyPantryQ"
+                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53] focus:bg-white transition-colors"
+                />
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">
               Username
@@ -184,13 +262,12 @@ export default function LoginPage({ onLogin }) {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={isRegisterMode ? 'Contoh: aqso25' : 'Masukkan username'}
+                placeholder={isRegisterMode ? 'Contoh: mypantryq' : 'Masukkan username'}
                 className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#2D7A53] focus:bg-white transition-colors"
               />
             </div>
           </div>
 
-          {/* Input Kata Sandi */}
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">
               Kata Sandi
@@ -219,10 +296,17 @@ export default function LoginPage({ onLogin }) {
 
           <button
             type="submit"
-            className="w-full py-3 bg-[#2D7A53] hover:bg-[#236342] text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] mt-2"
+            disabled={isLoading}
+            className="w-full py-3 bg-[#2D7A53] hover:bg-[#236342] disabled:opacity-60 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99] mt-2"
           >
-            <span>{isRegisterMode ? 'Daftar & Masuk' : 'Masuk'}</span>
-            <ArrowRight size={18} />
+            <span>
+              {isLoading
+                ? 'Menghubungkan...'
+                : isRegisterMode
+                ? 'Daftar & Masuk'
+                : 'Masuk'}
+            </span>
+            {!isLoading && <ArrowRight size={18} />}
           </button>
         </form>
 

@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { Leaf, Check, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Leaf, Check, ArrowLeft, Plus, Trash2 } from 'lucide-react';
+
+const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+const STANDARDS_STORAGE_KEY = 'mypantryq_admin_food_standards';
 
 const INITIAL_FOOD_STANDARDS = [
   { id: 1, jenis: 'Telur', kategori: 'Protein', masaSimpan: '21 hari' },
@@ -8,35 +11,225 @@ const INITIAL_FOOD_STANDARDS = [
   { id: 4, jenis: 'Beras', kategori: 'Bahan pokok', masaSimpan: '180 hari' },
 ];
 
-export default function AdminPage({ onBackToUserApp }) {
+export default function AdminPage({ user, onBackToUserApp }) {
   const [activeMenu, setActiveMenu] = useState('jenis_bahan');
-  const [foodStandards, setFoodStandards] = useState(INITIAL_FOOD_STANDARDS);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleAddStandard = () => {
-    const jenis = window.prompt('Nama jenis bahan (contoh: Daging Ayam):');
-    if (!jenis) return;
-    const kategori = window.prompt('Kategori (Protein / Sayur / Minuman / Bahan pokok):', 'Protein');
-    const masaSimpan = window.prompt('Estimasi masa simpan standar FDA (contoh: 2 hari):', '2 hari');
-    if (jenis && kategori && masaSimpan) {
-      setFoodStandards((prev) => [
-        ...prev,
-        { id: Date.now(), jenis, kategori, masaSimpan },
-      ]);
+  // Menu 1: Standar Jenis Bahan (persisten di localStorage)
+  const [foodStandards, setFoodStandards] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STANDARDS_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : INITIAL_FOOD_STANDARDS;
+    } catch {
+      return INITIAL_FOOD_STANDARDS;
     }
+  });
+  const [newJenis, setNewJenis] = useState('');
+  const [newKategori, setNewKategori] = useState('Protein');
+  const [newMasaSimpan, setNewMasaSimpan] = useState('');
+
+  // Menu 2: Resep Bawaan (UC-07)
+  const [adminRecipes, setAdminRecipes] = useState([]);
+  const [resepNama, setResepNama] = useState('');
+  const [resepBahan, setResepBahan] = useState('');
+  const [resepLangkah, setResepLangkah] = useState('');
+
+  // Menu 3: Info Pemilahan Sampah (UC-09)
+  const [wasteGuides, setWasteGuides] = useState([]);
+  const [jenisSampah, setJenisSampah] = useState('Organik');
+  const [intruksiSampah, setIntruksiSampah] = useState('');
+
+  // Menu 4: Data Pengguna (UC-10)
+  const [usersList, setUsersList] = useState([]);
+
+  const hasAdminToken = Boolean(user?.access_token && user?.role === 'admin');
+
+  const authHeaders = {
+    'Content-Type': 'application/json',
+    ...(user?.access_token ? { Authorization: `Bearer ${user.access_token}` } : {}),
   };
 
-  const handleEditStandard = (item) => {
-    const masaSimpan = window.prompt(`Ubah masa simpan untuk ${item.jenis}:`, item.masaSimpan);
-    if (masaSimpan && masaSimpan.trim()) {
-      setFoodStandards((prev) =>
-        prev.map((row) => (row.id === item.id ? { ...row, masaSimpan: masaSimpan.trim() } : row))
-      );
-    }
+  useEffect(() => {
+    localStorage.setItem(STANDARDS_STORAGE_KEY, JSON.stringify(foodStandards));
+  }, [foodStandards]);
+
+  useEffect(() => {
+    const fetchAdminMenuData = async () => {
+      setErrorMsg('');
+
+      if (activeMenu === 'info_sampah') {
+        setIsLoading(true);
+        try {
+          const res = await fetch(`${API_URL}/waste-guides`);
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'Gagal memuat panduan sampah.');
+          setWasteGuides(Array.isArray(data.data) ? data.data : []);
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      if (activeMenu === 'resep_bawaan') {
+        if (!hasAdminToken) {
+          setErrorMsg('Login menggunakan akun admin database (username: admin) untuk menyinkronkan resep bawaan.');
+          return;
+        }
+        setIsLoading(true);
+        try {
+          const res = await fetch(`${API_URL}/admin/recipes`, { headers: authHeaders });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'Gagal memuat resep bawaan.');
+          setAdminRecipes(Array.isArray(data.data) ? data.data : []);
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      if (activeMenu === 'data_pengguna') {
+        if (!hasAdminToken) {
+          setErrorMsg('Login menggunakan akun admin database (username: admin) untuk melihat data pengguna.');
+          return;
+        }
+        setIsLoading(true);
+        try {
+          const res = await fetch(`${API_URL}/admin/users`, { headers: authHeaders });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'Gagal memuat data pengguna.');
+          setUsersList(Array.isArray(data.data) ? data.data : []);
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchAdminMenuData();
+  }, [activeMenu, hasAdminToken]);
+
+  const handleAddStandard = (e) => {
+    e.preventDefault();
+    if (!newJenis.trim() || !newMasaSimpan.trim()) return;
+    setFoodStandards((prev) => [
+      ...prev,
+      {
+        id: Date.now(),
+        jenis: newJenis.trim(),
+        kategori: newKategori,
+        masaSimpan: newMasaSimpan.trim(),
+      },
+    ]);
+    setNewJenis('');
+    setNewMasaSimpan('');
   };
 
   const handleDeleteStandard = (id) => {
-    if (window.confirm('Hapus acuan jenis bahan ini?')) {
-      setFoodStandards((prev) => prev.filter((row) => row.id !== id));
+    setFoodStandards((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  const handleAddAdminRecipe = async (e) => {
+    e.preventDefault();
+    if (!resepNama.trim() || !resepBahan.trim()) return;
+    if (!hasAdminToken) {
+      setErrorMsg('Token admin diperlukan untuk menyimpan resep bawaan ke database.');
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${API_URL}/admin/recipes`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          nama_resep: resepNama.trim(),
+          bahan: resepBahan.trim(),
+          langkah_pembuatan: resepLangkah.trim() || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menambah resep bawaan.');
+      if (data.data) {
+        setAdminRecipes((prev) => [data.data, ...prev]);
+      }
+      setResepNama('');
+      setResepBahan('');
+      setResepLangkah('');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDeleteAdminRecipe = async (recipeId) => {
+    if (!hasAdminToken) return;
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${API_URL}/admin/recipes/${recipeId}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menghapus resep bawaan.');
+      setAdminRecipes((prev) => prev.filter((r) => r.id_recipe !== recipeId));
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleAddWasteGuide = async (e) => {
+    e.preventDefault();
+    if (!intruksiSampah.trim()) return;
+    if (!hasAdminToken) {
+      setErrorMsg('Login menggunakan akun admin database (username: admin) untuk menambah panduan sampah.');
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${API_URL}/waste-guides`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          jenis_sampah: jenisSampah,
+          intruksi: intruksiSampah.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menambah panduan sampah.');
+      if (data.data) {
+        setWasteGuides((prev) => [data.data, ...prev]);
+      }
+      setIntruksiSampah('');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDeleteWasteGuide = async (guideId) => {
+    if (!hasAdminToken) return;
+    setErrorMsg('');
+    try {
+      const res = await fetch(`${API_URL}/waste-guides/${guideId}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menghapus panduan sampah.');
+      setWasteGuides((prev) => prev.filter((g) => g.id_waste_guide !== guideId));
+    } catch (err) {
+      setErrorMsg(err.message);
     }
   };
 
@@ -56,7 +249,12 @@ export default function AdminPage({ onBackToUserApp }) {
               <Leaf className="text-white" size={20} />
               <Check className="text-[#2D7A53] absolute" size={9} strokeWidth={3} />
             </div>
-            <span className="text-xl font-bold text-gray-900">Admin</span>
+            <div>
+              <span className="text-xl font-bold text-gray-900 block leading-none">Admin</span>
+              <span className="text-[11px] text-gray-400">
+                {hasAdminToken ? 'Terhubung Database' : 'Mode Lokal'}
+              </span>
+            </div>
           </div>
 
           <nav className="space-y-2.5">
@@ -85,22 +283,62 @@ export default function AdminPage({ onBackToUserApp }) {
       </aside>
 
       <main className="flex-1 p-6 md:p-10">
+        {errorMsg && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-100 text-xs text-red-600 font-medium">
+            {errorMsg}
+          </div>
+        )}
+
+        {isLoading && (
+          <div className="mb-5 p-3 rounded-2xl bg-[#E8F3ED] text-xs text-[#2D7A53] font-semibold">
+            Memuat & menyinkronkan data...
+          </div>
+        )}
+
         {activeMenu === 'jenis_bahan' && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900">Jenis bahan makanan</h1>
-                <p className="text-xs text-gray-500 mt-1">
-                  Acuan estimasi masa simpan otomatis di aplikasi pengguna (FR-08).
-                </p>
-              </div>
-              <button
-                onClick={handleAddStandard}
-                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-sm"
-              >
-                + Tambah jenis bahan
-              </button>
+            <div className="mb-6">
+              <h1 className="text-2xl font-bold text-gray-900">Jenis bahan makanan</h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Acuan estimasi masa simpan otomatis di aplikasi pengguna (FR-08).
+              </p>
             </div>
+
+            <form
+              onSubmit={handleAddStandard}
+              className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 grid grid-cols-1 md:grid-cols-4 gap-3"
+            >
+              <input
+                type="text"
+                value={newJenis}
+                onChange={(e) => setNewJenis(e.target.value)}
+                placeholder="Nama bahan (misal: Ayam)"
+                className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <select
+                value={newKategori}
+                onChange={(e) => setNewKategori(e.target.value)}
+                className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              >
+                <option value="Protein">Protein</option>
+                <option value="Sayur">Sayur</option>
+                <option value="Minuman">Minuman</option>
+                <option value="Bahan pokok">Bahan pokok</option>
+              </select>
+              <input
+                type="text"
+                value={newMasaSimpan}
+                onChange={(e) => setNewMasaSimpan(e.target.value)}
+                placeholder="Masa simpan (misal: 3 hari)"
+                className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <button
+                type="submit"
+                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center justify-center gap-1.5"
+              >
+                <Plus size={14} /> Tambah
+              </button>
+            </form>
 
             <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgba(0,0,0,0.03)] overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -120,13 +358,6 @@ export default function AdminPage({ onBackToUserApp }) {
                       <td className="py-4 px-6 text-gray-700">{row.masaSimpan}</td>
                       <td className="py-4 px-6 text-xs font-semibold">
                         <button
-                          onClick={() => handleEditStandard(row)}
-                          className="text-[#2D7A53] hover:underline"
-                        >
-                          Ubah
-                        </button>
-                        <span className="text-gray-300 mx-1.5">·</span>
-                        <button
                           onClick={() => handleDeleteStandard(row.id)}
                           className="text-[#A93226] hover:underline"
                         >
@@ -142,27 +373,185 @@ export default function AdminPage({ onBackToUserApp }) {
         )}
 
         {activeMenu === 'resep_bawaan' && (
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h1 className="text-xl font-bold text-gray-900 mb-2">Kelola Resep Bawaan (UC-07)</h1>
-            <p className="text-xs text-gray-500">
-              Daftar resep sistem: Telur Dadar Susu, Bubur Susu Telur, Omelet Bayam Keju.
-            </p>
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">Kelola Resep Bawaan (UC-07)</h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Resep bawaan otomatis muncul di halaman Resep seluruh pengguna.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddAdminRecipe}
+              className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3"
+            >
+              <input
+                type="text"
+                value={resepNama}
+                onChange={(e) => setResepNama(e.target.value)}
+                placeholder="Nama resep bawaan"
+                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <input
+                type="text"
+                value={resepBahan}
+                onChange={(e) => setResepBahan(e.target.value)}
+                placeholder="Bahan utama (pisahkan dengan koma, misal: telur, bayam)"
+                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <textarea
+                rows={2}
+                value={resepLangkah}
+                onChange={(e) => setResepLangkah(e.target.value)}
+                placeholder="Langkah pembuatan (opsional)"
+                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
+              >
+                <Plus size={14} /> Simpan Resep Bawaan
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              {adminRecipes.length === 0 ? (
+                <div className="bg-white p-5 rounded-2xl text-xs text-gray-500 border border-gray-100">
+                  Belum ada resep bawaan di database.
+                </div>
+              ) : (
+                adminRecipes.map((r) => (
+                  <div
+                    key={r.id_recipe}
+                    className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-start justify-between gap-4"
+                  >
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900">{r.nama_resep}</h3>
+                      <p className="text-xs text-gray-500 mt-0.5">Bahan: {r.bahan}</p>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteAdminRecipe(r.id_recipe)}
+                      className="text-red-600 hover:bg-red-50 p-2 rounded-lg"
+                      title="Hapus Resep"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 
         {activeMenu === 'info_sampah' && (
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h1 className="text-xl font-bold text-gray-900 mb-2">Info Pemilahan Sampah (UC-09)</h1>
-            <p className="text-xs text-gray-500">
-              Panduan default: Organik (Tempat sampah hijau / kompos) & Anorganik (Kemasan dibilas masuk tempat sampah kuning).
-            </p>
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">Info Pemilahan Sampah (UC-09)</h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Panduan edukasi pengelolaan sampah dari database Supabase.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAddWasteGuide}
+              className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-3"
+            >
+              <select
+                value={jenisSampah}
+                onChange={(e) => setJenisSampah(e.target.value)}
+                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              >
+                <option value="Organik">Organik</option>
+                <option value="Anorganik">Anorganik</option>
+                <option value="B3 / Berbahaya">B3 / Berbahaya</option>
+              </select>
+              <textarea
+                rows={2}
+                value={intruksiSampah}
+                onChange={(e) => setIntruksiSampah(e.target.value)}
+                placeholder="Tulis instruksi pemilahan sampah..."
+                className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
+              />
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
+              >
+                <Plus size={14} /> Tambah Panduan Sampah
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              {wasteGuides.length === 0 ? (
+                <div className="bg-white p-5 rounded-2xl text-xs text-gray-500 border border-gray-100">
+                  Belum ada data panduan sampah di database.
+                </div>
+              ) : (
+                wasteGuides.map((g) => (
+                  <div
+                    key={g.id_waste_guide}
+                    className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-start justify-between gap-4"
+                  >
+                    <div>
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E8F3ED] text-[#2D7A53] text-[11px] font-semibold mb-1.5">
+                        {g.jenis_sampah}
+                      </span>
+                      <p className="text-xs text-gray-700 leading-relaxed">{g.intruksi}</p>
+                    </div>
+                    {hasAdminToken && (
+                      <button
+                        onClick={() => handleDeleteWasteGuide(g.id_waste_guide)}
+                        className="text-red-600 hover:bg-red-50 p-2 rounded-lg"
+                        title="Hapus Panduan"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 
         {activeMenu === 'data_pengguna' && (
-          <div className="bg-white p-6 rounded-2xl shadow-sm">
-            <h1 className="text-xl font-bold text-gray-900 mb-2">Data Pengguna Terdaftar (UC-10)</h1>
-            <p className="text-xs text-gray-500">1. Farissel (Faris@student.upi.edu) — Status: Aktif</p>
+          <div className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">Data Pengguna Terdaftar (UC-10)</h1>
+              <p className="text-xs text-gray-500 mt-1">
+                Daftar akun pengguna aktif pada database Supabase.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-xs text-gray-500">
+                    <th className="py-4 px-6 font-medium">Nama</th>
+                    <th className="py-4 px-6 font-medium">Username</th>
+                    <th className="py-4 px-6 font-medium">Email</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50 text-xs">
+                  {usersList.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-5 px-6 text-gray-500">
+                        Belum ada data pengguna yang ditampilkan.
+                      </td>
+                    </tr>
+                  ) : (
+                    usersList.map((u) => (
+                      <tr key={u.id_user} className="hover:bg-gray-50/60">
+                        <td className="py-3.5 px-6 font-semibold text-gray-900">{u.nama}</td>
+                        <td className="py-3.5 px-6 text-gray-600">@{u.username || '-'}</td>
+                        <td className="py-3.5 px-6 text-gray-500">{u.email || '-'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </main>

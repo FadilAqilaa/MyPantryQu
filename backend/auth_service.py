@@ -1,4 +1,3 @@
-
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -28,7 +27,6 @@ password_hash = PasswordHash.recommended()
 def register_user(db: Session, data: RegisterRequest):
     username = data.username.strip().lower()
 
-    # 1. Memeriksa admin utama
     admin = (
         db.query(Admin)
         .filter(Admin.username == "admin")
@@ -38,7 +36,6 @@ def register_user(db: Session, data: RegisterRequest):
     if not admin:
         raise ValueError("Admin utama tidak ditemukan.")
 
-    # 2. Memeriksa username
     existing_user = (
         db.query(User)
         .filter(User.username == username)
@@ -48,15 +45,14 @@ def register_user(db: Session, data: RegisterRequest):
     if existing_user:
         raise ValueError("Username sudah digunakan.")
 
-    # 3. Membuat akun baru
     hashed_password = password_hash.hash(data.password)
 
     new_user = User(
-        nama=username,
+        nama=getattr(data, "nama", None) or username,
         username=username,
         password_hash=hashed_password,
         email=None,
-        id_admin=admin.id_admin
+        id_admin=admin.id_admin,
     )
 
     try:
@@ -73,7 +69,6 @@ def register_user(db: Session, data: RegisterRequest):
 def authenticate_user(db: Session, username: str, password: str):
     username = username.strip().lower()
 
-    # Cek akun admin
     if username == "admin":
         admin = db.query(Admin).filter(Admin.username == username).first()
 
@@ -83,7 +78,6 @@ def authenticate_user(db: Session, username: str, password: str):
 
         return None, None
 
-    # Cek akun pengguna biasa
     user = db.query(User).filter(User.username == username).first()
 
     if user and user.password_hash:
@@ -91,6 +85,7 @@ def authenticate_user(db: Session, username: str, password: str):
             return user, "user"
 
     return None, None
+
 
 def create_access_token(account, role):
     if not JWT_SECRET_KEY:
@@ -106,18 +101,19 @@ def create_access_token(account, role):
         "sub": str(account_id),
         "username": account.username,
         "role": role,
-        "exp": expire
+        "exp": expire,
     }
 
     return jwt.encode(
         payload,
         JWT_SECRET_KEY,
-        algorithm=JWT_ALGORITHM
+        algorithm=JWT_ALGORITHM,
     )
+
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     token = credentials.credentials
 
@@ -125,7 +121,7 @@ def get_current_user(
         payload = jwt.decode(
             token,
             JWT_SECRET_KEY,
-            algorithms=[JWT_ALGORITHM]
+            algorithms=[JWT_ALGORITHM],
         )
 
         account_id = payload.get("sub")
@@ -137,27 +133,26 @@ def get_current_user(
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=401,
-            detail="Token tidak valid atau sudah kedaluwarsa."
+            detail="Token tidak valid atau sudah kedaluwarsa.",
         )
 
     if role != "user":
         raise HTTPException(
             status_code=403,
-            detail="Akses khusus pengguna biasa."
+            detail="Akses khusus pengguna biasa.",
         )
 
-    account = db.query(User).filter(
-        User.id_user == account_id
-    ).first()
+    account = db.query(User).filter(User.id_user == account_id).first()
 
     if not account:
         raise HTTPException(status_code=401, detail="Akun tidak ditemukan.")
 
     return account
 
+
 def get_current_admin(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     token = credentials.credentials
 
@@ -165,32 +160,24 @@ def get_current_admin(
         payload = jwt.decode(
             token,
             JWT_SECRET_KEY,
-            algorithms=[JWT_ALGORITHM]
+            algorithms=[JWT_ALGORITHM],
         )
 
         account_id = payload.get("sub")
         role = payload.get("role")
 
         if not account_id or role != "admin":
-            raise HTTPException(
-                status_code=403,
-                detail="Akses khusus admin."
-            )
+            raise HTTPException(status_code=403, detail="Akses khusus admin.")
 
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=401,
-            detail="Token tidak valid atau sudah kedaluwarsa."
+            detail="Token tidak valid atau sudah kedaluwarsa.",
         )
 
-    admin = db.query(Admin).filter(
-        Admin.id_admin == account_id
-    ).first()
+    admin = db.query(Admin).filter(Admin.id_admin == account_id).first()
 
     if not admin:
-        raise HTTPException(
-            status_code=401,
-            detail="Akun admin tidak ditemukan."
-        )
+        raise HTTPException(status_code=401, detail="Akun admin tidak ditemukan.")
 
     return admin
