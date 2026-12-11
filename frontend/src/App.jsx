@@ -47,6 +47,15 @@ function computeRemainingDays(dateStr, fallbackDays = 3) {
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }
 
+function normalizeLocationLabel(rawName) {
+  const lower = (rawName || '').toLowerCase();
+  if (lower.includes('freezer')) return 'Freezer';
+  if (lower.includes('rak') || lower.includes('dapur') || lower.includes('pantry')) {
+    return 'Rak dapur';
+  }
+  return 'Kulkas';
+}
+
 export default function App() {
   const [user, setUser] = useState(() => {
     try {
@@ -62,6 +71,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [items, setItems] = useState(INITIAL_ITEMS);
+  const [storageLocations, setStorageLocations] = useState([]);
   const [customRecipes, setCustomRecipes] = useState(INITIAL_CUSTOM_RECIPES);
   const [serverRecipes, setServerRecipes] = useState([]);
 
@@ -102,7 +112,7 @@ export default function App() {
     };
   }, []);
 
-  // Sinkronisasi data inventaris & resep dari backend saat user login dengan access_token
+  // Sinkronisasi lokasi, inventaris, dan resep dari backend saat user login
   useEffect(() => {
     if (!user?.access_token) return;
 
@@ -110,13 +120,30 @@ export default function App() {
 
     const fetchUserData = async () => {
       try {
-        // 1. Ambil daftar bahan makanan & hitung sisa hari akurat dari tanggal_kadaluwarsa
+        // 1. Ambil daftar lokasi penyimpanan dari Supabase
+        let locationMap = {};
+        let loadedLocations = [];
+        const locRes = await fetch(`${API_URL}/storage-locations`, { headers });
+        if (locRes.ok) {
+          const locJson = await locRes.json();
+          loadedLocations = Array.isArray(locJson.data) ? locJson.data : [];
+          setStorageLocations(loadedLocations);
+          loadedLocations.forEach((loc) => {
+            locationMap[loc.id_location] = normalizeLocationLabel(loc.nama_lokasi);
+          });
+        }
+
+        // Jika akun role admin, lewati endpoint khusus user biasa
+        if (user.role === 'admin') return;
+
+        // 2. Ambil daftar bahan makanan & hitung sisa hari akurat
         const foodRes = await fetch(`${API_URL}/cek-kedaluwarsa-harian`, { headers });
         if (foodRes.ok) {
           const foodJson = await foodRes.json();
           const rows = Array.isArray(foodJson.data) ? foodJson.data : [];
 
           const validLocationId =
+            loadedLocations[0]?.id_location ||
             rows.find((r) => r.id_location)?.id_location ||
             user.default_location_id ||
             null;
@@ -135,7 +162,9 @@ export default function App() {
             nama: row.nama,
             jumlah: `${row.jumlah} pcs`,
             jumlahAngka: row.jumlah,
-            lokasi: 'Kulkas',
+            lokasi:
+              locationMap[row.id_location] ||
+              normalizeLocationLabel(row.nama_lokasi),
             kategori: 'Bahan Makanan',
             sisaHari: computeRemainingDays(row.tanggal_kadaluwarsa, row.sisa_hari ?? 3),
             tglKedaluwarsa: row.tanggal_kadaluwarsa,
@@ -146,7 +175,7 @@ export default function App() {
           setItems(mappedItems);
         }
 
-        // 2. Ambil daftar resep dari backend
+        // 3. Ambil daftar resep dari backend
         const recipeRes = await fetch(`${API_URL}/recipes`, { headers });
         if (recipeRes.ok) {
           const recipeJson = await recipeRes.json();
@@ -162,6 +191,7 @@ export default function App() {
               .filter(Boolean),
             bahanTambahan: [],
             isFeatured: false,
+            isUserOwned: Boolean(r.id_user),
             langkah: r.langkah_pembuatan
               ? r.langkah_pembuatan.split('\n').filter(Boolean)
               : ['Siapkan semua bahan dan masak hingga matang sesuai selera.'],
@@ -174,7 +204,7 @@ export default function App() {
     };
 
     fetchUserData();
-  }, [user?.access_token]);
+  }, [user?.access_token, user?.role]);
 
   if (showSplash) {
     return (
@@ -197,22 +227,37 @@ export default function App() {
   if (isAdminMode) {
     return (
       <div className="animate-page-enter">
-        <AdminPage onBackToUserApp={() => setIsAdminMode(false)} />
+        <AdminPage user={user} onBackToUserApp={() => setIsAdminMode(false)} />
       </div>
     );
   }
 
+  const resolveLocationIdByLabel = (label, fallbackId) => {
+    if (fallbackId) return fallbackId;
+    const target = normalizeLocationLabel(label).toLowerCase();
+    const matched = storageLocations.find(
+      (loc) => normalizeLocationLabel(loc.nama_lokasi).toLowerCase() === target
+    );
+    return (
+      matched?.id_location ||
+      storageLocations[0]?.id_location ||
+      user?.default_location_id ||
+      items.find((i) => i.id_location)?.id_location ||
+      FALLBACK_LOCATION_ID
+    );
+  };
+
   // Simpan / Edit Bahan (POST & PUT /food-items)
   const handleSaveFood = async (foodData) => {
     const isEdit = Boolean(editingItem);
-    const resolvedLocationId =
-      foodData.id_location ||
-      user?.default_location_id ||
-      items.find((i) => i.id_location)?.id_location ||
-      FALLBACK_LOCATION_ID;
+    const resolvedLocationId = resolveLocationIdByLabel(
+      foodData.lokasi,
+      foodData.id_location
+    );
 
     const normalizedFood = {
       ...foodData,
+      lokasi: normalizeLocationLabel(foodData.lokasi),
       id_location: resolvedLocationId,
       sisaHari: computeRemainingDays(foodData.tanggal_kadaluwarsa, foodData.sisaHari ?? 3),
     };
@@ -226,7 +271,7 @@ export default function App() {
     });
     setEditingItem(null);
 
-    if (!user?.access_token) return;
+    if (!user?.access_token || user?.role === 'admin') return;
 
     const payload = {
       nama: normalizedFood.nama,
@@ -303,7 +348,7 @@ export default function App() {
       return [recipeData, ...prev];
     });
 
-    if (user?.access_token) {
+    if (user?.access_token && user?.role !== 'admin') {
       try {
         const res = await fetch(`${API_URL}/recipes`, {
           method: 'POST',
@@ -314,7 +359,19 @@ export default function App() {
             langkah_pembuatan: recipeData.langkah.join('\n'),
           }),
         });
-        if (!res.ok) {
+        if (res.ok) {
+          const created = await res.json();
+          const newId = created.data?.id_recipe;
+          if (newId) {
+            setCustomRecipes((prev) =>
+              prev.map((r) => (r.id === recipeData.id ? { ...r, id: newId } : r))
+            );
+            setServerRecipes((prev) => [
+              { ...recipeData, id: newId, isUserOwned: true },
+              ...prev,
+            ]);
+          }
+        } else {
           console.error('Server gagal menyimpan resep:', await res.text());
         }
       } catch (err) {
@@ -323,8 +380,24 @@ export default function App() {
     }
   };
 
-  const handleDeleteCustomRecipe = (id) => {
+  // Hapus Resep Andalan (DELETE /recipes/{id})
+  const handleDeleteCustomRecipe = async (id) => {
     setCustomRecipes((prev) => prev.filter((r) => r.id !== id));
+    setServerRecipes((prev) => prev.filter((r) => r.id !== id));
+
+    if (user?.access_token && typeof id === 'string') {
+      try {
+        const res = await fetch(`${API_URL}/recipes/${id}`, {
+          method: 'DELETE',
+          headers: getAuthHeaders(user.access_token),
+        });
+        if (!res.ok) {
+          console.error('Server gagal menghapus resep:', await res.text());
+        }
+      } catch (err) {
+        console.error('Gagal menghapus resep di backend:', err);
+      }
+    }
   };
 
   const handleLogout = () => {
@@ -332,8 +405,18 @@ export default function App() {
     setUser(null);
     setItems(INITIAL_ITEMS);
     setServerRecipes([]);
+    setIsAdminMode(false);
     setActiveTab('home');
   };
+
+  const userCustomRecipes = [
+    ...customRecipes,
+    ...serverRecipes.filter(
+      (sr) =>
+        sr.isUserOwned &&
+        !customRecipes.some((cr) => cr.id === sr.id || cr.nama === sr.nama)
+    ),
+  ];
 
   return (
     <div className="bg-gray-900 min-h-screen">
@@ -426,7 +509,7 @@ export default function App() {
         <ResepAndalanModal
           isOpen={isResepAndalanOpen}
           onClose={() => setIsResepAndalanOpen(false)}
-          customRecipes={customRecipes}
+          customRecipes={userCustomRecipes}
           onSaveRecipe={handleSaveCustomRecipe}
           onDeleteRecipe={handleDeleteCustomRecipe}
         />

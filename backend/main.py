@@ -13,6 +13,7 @@ from crud import (
     get_food_item,
     update_food_item,
     delete_food_item,
+    get_storage_locations,
 )
 from schemas import FoodItemCreate
 
@@ -21,6 +22,7 @@ from auth_service import (
     authenticate_user,
     create_access_token,
     get_current_user,
+    get_current_admin,
 )
 from database import get_db, engine
 from schemas import RegisterRequest, LoginRequest
@@ -110,7 +112,7 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
     if not account:
         raise HTTPException(
             status_code=401,
-            detail="Username atau password salah."
+            detail="Username atau password salah.",
         )
 
     access_token = create_access_token(account, role)
@@ -135,7 +137,7 @@ def update_my_profile(
 ):
     uid = _extract_user_id(current_user)
     clean_nama = (payload.get("nama") or "").strip()
-    clean_username = (payload.get("username") or "").replace(" ", "").strip()
+    clean_username = (payload.get("username") or "").replace(" ", "").strip().lower()
 
     if not clean_nama and not clean_username:
         raise HTTPException(status_code=400, detail="Nama atau username wajib diisi.")
@@ -147,7 +149,7 @@ def update_my_profile(
                     text("""
                         SELECT 1
                         FROM public.users
-                        WHERE username = :username
+                        WHERE LOWER(username) = :username
                           AND id_user <> CAST(:uid AS uuid)
                         LIMIT 1
                     """),
@@ -195,6 +197,23 @@ def update_my_profile(
         )
 
 
+# --- LOKASI PENYIMPANAN ---
+@app.get("/storage-locations")
+def daftar_lokasi_penyimpanan(db: Session = Depends(get_db)):
+    locations = get_storage_locations(db)
+    return {
+        "total": len(locations),
+        "data": [
+            {
+                "id_location": str(loc.id_location),
+                "nama_lokasi": loc.nama_lokasi,
+                "jenis_tempat": loc.jenis_tempat,
+            }
+            for loc in locations
+        ],
+    }
+
+
 # --- FR-01: CRUD Makanan ---
 @app.get("/food-items")
 def daftar_makanan(
@@ -213,6 +232,7 @@ def daftar_makanan(
                 "tanggal_kadaluwarsa": f.tanggal_kadaluwarsa,
                 "id_user": str(f.id_user),
                 "id_location": str(f.id_location),
+                "foto_url": f.foto_url,
             }
             for f in foods
         ],
@@ -237,6 +257,7 @@ def detail_makanan(
         "tanggal_kadaluwarsa": food.tanggal_kadaluwarsa,
         "id_user": str(food.id_user),
         "id_location": str(food.id_location),
+        "foto_url": food.foto_url,
     }
 
 
@@ -302,10 +323,19 @@ def cek_kedaluwarsa_harian(
     hari_ini = date.today()
 
     query = """
-        SELECT id_food_item, nama, jumlah, tanggal_kadaluwarsa, id_user, id_location, foto_url
-        FROM public.food_items
-        WHERE id_user = CAST(:id_user AS uuid)
-        ORDER BY tanggal_kadaluwarsa ASC
+        SELECT
+            f.id_food_item,
+            f.nama,
+            f.jumlah,
+            f.tanggal_kadaluwarsa,
+            f.id_user,
+            f.id_location,
+            f.foto_url,
+            sl.nama_lokasi
+        FROM public.food_items f
+        LEFT JOIN public.storage_locations sl ON sl.id_location = f.id_location
+        WHERE f.id_user = CAST(:id_user AS uuid)
+        ORDER BY f.tanggal_kadaluwarsa ASC
     """
 
     params = {"id_user": str(current_user.id_user)}
@@ -399,7 +429,7 @@ def rekomendasi_zona_kuning(
     }
 
 
-# --- FR-06 & FR-07: Lihat dan tambah resep baru ---
+# --- FR-06 & FR-07: Lihat, tambah, dan hapus resep ---
 @app.get("/recipes")
 def daftar_resep(current_user=Depends(get_current_user)):
     with engine.connect() as conn:
@@ -454,7 +484,32 @@ def tambah_resep(
         )
 
 
-# --- FR-05 & FR-09: Lihat dan tambah panduan pengelolaan limbah ---
+@app.delete("/recipes/{recipe_id}")
+def hapus_resep(
+    recipe_id: str,
+    current_user=Depends(get_current_user),
+):
+    with engine.begin() as conn:
+        deleted = conn.execute(
+            text("""
+                DELETE FROM public.recipes
+                WHERE id_recipe = CAST(:recipe_id AS uuid)
+                  AND id_user = CAST(:id_user AS uuid)
+                RETURNING id_recipe
+            """),
+            {"recipe_id": recipe_id, "id_user": str(current_user.id_user)},
+        ).first()
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Resep tidak ditemukan atau bukan milik pengguna.",
+        )
+
+    return {"message": "Resep berhasil dihapus."}
+
+
+# --- FR-05 & FR-09: Lihat dan kelola panduan pengelolaan limbah ---
 @app.get("/waste-guides")
 def daftar_panduan_limbah(jenis_sampah: Optional[str] = None):
     query = "SELECT id_waste_guide, jenis_sampah, intruksi, id_admin FROM public.waste_guides"
@@ -469,7 +524,10 @@ def daftar_panduan_limbah(jenis_sampah: Optional[str] = None):
 
 
 @app.post("/waste-guides", status_code=201)
-def tambah_panduan_limbah(payload: WasteGuideCreate):
+def tambah_panduan_limbah(
+    payload: WasteGuideCreate,
+    current_admin=Depends(get_current_admin),
+):
     try:
         with engine.begin() as conn:
             row = (
@@ -482,7 +540,7 @@ def tambah_panduan_limbah(payload: WasteGuideCreate):
                     {
                         "jenis_sampah": payload.jenis_sampah,
                         "intruksi": payload.intruksi,
-                        "id_admin": ADMIN_ID_DEFAULT,
+                        "id_admin": str(current_admin.id_admin),
                     },
                 )
                 .mappings()
@@ -493,3 +551,110 @@ def tambah_panduan_limbah(payload: WasteGuideCreate):
         raise HTTPException(
             status_code=400, detail=f"Gagal menambah panduan limbah: {exc}"
         )
+
+
+@app.delete("/waste-guides/{guide_id}")
+def hapus_panduan_limbah(
+    guide_id: str,
+    current_admin=Depends(get_current_admin),
+):
+    with engine.begin() as conn:
+        deleted = conn.execute(
+            text("""
+                DELETE FROM public.waste_guides
+                WHERE id_waste_guide = CAST(:guide_id AS uuid)
+                RETURNING id_waste_guide
+            """),
+            {"guide_id": guide_id},
+        ).first()
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Panduan limbah tidak ditemukan.")
+
+    return {"message": "Panduan limbah berhasil dihapus."}
+
+
+# --- ADMIN ENDPOINTS (UC-07 & UC-10) ---
+@app.get("/admin/recipes")
+def daftar_resep_admin(current_admin=Depends(get_current_admin)):
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text("""
+                    SELECT id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
+                    FROM public.recipes
+                    WHERE id_user IS NULL
+                    ORDER BY nama_resep ASC
+                """)
+            )
+            .mappings()
+            .all()
+        )
+    return {"total": len(rows), "data": [dict(r) for r in rows]}
+
+
+@app.post("/admin/recipes", status_code=201)
+def tambah_resep_bawaan_admin(
+    payload: RecipeCreate,
+    current_admin=Depends(get_current_admin),
+):
+    try:
+        with engine.begin() as conn:
+            row = (
+                conn.execute(
+                    text("""
+                        INSERT INTO public.recipes (nama_resep, bahan, id_user, id_admin, langkah_pembuatan)
+                        VALUES (:nama_resep, :bahan, NULL, CAST(:id_admin AS uuid), :langkah_pembuatan)
+                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
+                    """),
+                    {
+                        "nama_resep": payload.nama_resep,
+                        "bahan": payload.bahan,
+                        "id_admin": str(current_admin.id_admin),
+                        "langkah_pembuatan": payload.langkah_pembuatan,
+                    },
+                )
+                .mappings()
+                .first()
+            )
+        return {"status": "sukses", "data": dict(row)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Gagal menambah resep bawaan: {exc}")
+
+
+@app.delete("/admin/recipes/{recipe_id}")
+def hapus_resep_bawaan_admin(
+    recipe_id: str,
+    current_admin=Depends(get_current_admin),
+):
+    with engine.begin() as conn:
+        deleted = conn.execute(
+            text("""
+                DELETE FROM public.recipes
+                WHERE id_recipe = CAST(:recipe_id AS uuid)
+                RETURNING id_recipe
+            """),
+            {"recipe_id": recipe_id},
+        ).first()
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Resep tidak ditemukan.")
+
+    return {"message": "Resep bawaan berhasil dihapus."}
+
+
+@app.get("/admin/users")
+def daftar_pengguna_admin(current_admin=Depends(get_current_admin)):
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text("""
+                    SELECT id_user, nama, username, email
+                    FROM public.users
+                    ORDER BY nama ASC
+                """)
+            )
+            .mappings()
+            .all()
+        )
+    return {"total": len(rows), "data": [dict(r) for r in rows]}

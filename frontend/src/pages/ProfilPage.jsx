@@ -9,6 +9,32 @@ const DEFAULT_PHOTO_ADJUST = {
   offsetY: 0,
 };
 
+function getProfileMetaKey(user) {
+  const uid = user?.id_user || user?.id || user?.username || 'default';
+  return `mypantryq_profile_meta_${uid}`;
+}
+
+function readProfileMeta(user) {
+  try {
+    const raw = localStorage.getItem(getProfileMetaKey(user));
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveProfileMeta(user, patch) {
+  try {
+    const current = readProfileMeta(user);
+    localStorage.setItem(
+      getProfileMetaKey(user),
+      JSON.stringify({ ...current, ...patch })
+    );
+  } catch {
+    // Abaikan kuota storage penuh
+  }
+}
+
 function renderCroppedDataUrl(src, adjust, outputSize = 256) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -45,34 +71,53 @@ export default function ProfilPage({
   onOpenAdmin,
   onLogout,
 }) {
+  const initialMeta = readProfileMeta(user);
+
   const [isEditing, setIsEditing] = useState(false);
   const [editNama, setEditNama] = useState(user?.nama || user?.username || '');
   const [editUsername, setEditUsername] = useState(user?.username || '');
-  const [editFoto, setEditFoto] = useState(user?.foto_profil || '');
+  const [editFoto, setEditFoto] = useState(user?.foto_profil || initialMeta.foto_profil || '');
   const [photoAdjust, setPhotoAdjust] = useState(DEFAULT_PHOTO_ADJUST);
   const [formError, setFormError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const fileInputRef = useRef(null);
 
-  const [notifKedaluwarsa, setNotifKedaluwarsa] = useState(true);
-  const [izinPerangkat, setIzinPerangkat] = useState(true);
-  const [satuanDefault, setSatuanDefault] = useState('pcs');
-  const [lokasiDefault, setLokasiDefault] = useState('Kulkas');
+  const [notifKedaluwarsa, setNotifKedaluwarsa] = useState(
+    initialMeta.notifKedaluwarsa ?? true
+  );
+  const [izinPerangkat, setIzinPerangkat] = useState(
+    initialMeta.izinPerangkat ?? true
+  );
+  const [satuanDefault, setSatuanDefault] = useState(
+    initialMeta.satuanDefault || 'pcs'
+  );
+  const [lokasiDefault, setLokasiDefault] = useState(
+    initialMeta.lokasiDefault || 'Kulkas'
+  );
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   useEffect(() => {
+    const meta = readProfileMeta(user);
+    if (!user?.foto_profil && meta.foto_profil) {
+      onUpdateUser({ ...user, foto_profil: meta.foto_profil });
+    }
+  }, [user?.id_user, user?.id]);
+
+  useEffect(() => {
     if (isEditing) return;
+    const meta = readProfileMeta(user);
     setEditNama(user?.nama || user?.username || '');
     setEditUsername(user?.username || '');
-    setEditFoto(user?.foto_profil || '');
+    setEditFoto(user?.foto_profil || meta.foto_profil || '');
     setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
   }, [user, isEditing]);
 
   const openEditForm = () => {
+    const meta = readProfileMeta(user);
     setEditNama(user?.nama || user?.username || '');
     setEditUsername(user?.username || '');
-    setEditFoto(user?.foto_profil || '');
+    setEditFoto(user?.foto_profil || meta.foto_profil || '');
     setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
     setFormError('');
     setSavedNotice('');
@@ -104,7 +149,7 @@ export default function ProfilPage({
 
   const handleSaveProfile = async () => {
     const cleanNama = editNama.trim();
-    const cleanUsername = editUsername.replace(/\s+/g, '').trim();
+    const cleanUsername = editUsername.replace(/\s+/g, '').trim().toLowerCase();
 
     if (!cleanNama) {
       setFormError('Nama tampilan wajib diisi.');
@@ -133,7 +178,7 @@ export default function ProfilPage({
       let finalUsername = cleanUsername;
       let syncedToServer = false;
 
-      if (user?.access_token) {
+      if (user?.access_token && user?.role !== 'admin') {
         const res = await fetch(`${API_URL}/users/me`, {
           method: 'PUT',
           headers: {
@@ -157,12 +202,15 @@ export default function ProfilPage({
         syncedToServer = true;
       }
 
-      onUpdateUser({
+      const nextUser = {
         ...user,
         nama: finalNama,
         username: finalUsername,
         foto_profil: finalFoto,
-      });
+      };
+
+      saveProfileMeta(nextUser, { foto_profil: finalFoto });
+      onUpdateUser(nextUser);
 
       setEditNama(finalNama);
       setEditUsername(finalUsername);
@@ -171,9 +219,7 @@ export default function ProfilPage({
       setPhotoAdjust(DEFAULT_PHOTO_ADJUST);
       setIsEditing(false);
       setSavedNotice(
-        syncedToServer
-          ? 'Tersimpan ke database'
-          : 'Tersimpan di sesi (tanpa token)'
+        syncedToServer ? 'Tersimpan ke akun & database' : 'Tersimpan di perangkat'
       );
       setTimeout(() => setSavedNotice(''), 3000);
     } catch (err) {
@@ -433,7 +479,13 @@ export default function ProfilPage({
           <span className="text-sm font-semibold text-gray-700">Peringatan kedaluwarsa</span>
           <button
             type="button"
-            onClick={() => setNotifKedaluwarsa((prev) => !prev)}
+            onClick={() =>
+              setNotifKedaluwarsa((prev) => {
+                const next = !prev;
+                saveProfileMeta(user, { notifKedaluwarsa: next });
+                return next;
+              })
+            }
             className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
               notifKedaluwarsa ? 'bg-[#2D7A53]' : 'bg-gray-300'
             }`}
@@ -458,7 +510,13 @@ export default function ProfilPage({
           <span className="text-sm font-semibold text-gray-700">Izin notifikasi perangkat</span>
           <button
             type="button"
-            onClick={() => setIzinPerangkat((prev) => !prev)}
+            onClick={() =>
+              setIzinPerangkat((prev) => {
+                const next = !prev;
+                saveProfileMeta(user, { izinPerangkat: next });
+                return next;
+              })
+            }
             className={`w-11 h-6 rounded-full transition-colors p-0.5 ${
               izinPerangkat ? 'bg-[#2D7A53]' : 'bg-gray-300'
             }`}
@@ -487,7 +545,11 @@ export default function ProfilPage({
         <button
           type="button"
           onClick={() =>
-            setSatuanDefault((prev) => (prev === 'pcs' ? 'gram' : prev === 'gram' ? 'liter' : 'pcs'))
+            setSatuanDefault((prev) => {
+              const next = prev === 'pcs' ? 'gram' : prev === 'gram' ? 'liter' : 'pcs';
+              saveProfileMeta(user, { satuanDefault: next });
+              return next;
+            })
           }
           className="w-full p-4 flex items-center justify-between text-left"
         >
@@ -501,9 +563,12 @@ export default function ProfilPage({
         <button
           type="button"
           onClick={() =>
-            setLokasiDefault((prev) =>
-              prev === 'Kulkas' ? 'Freezer' : prev === 'Freezer' ? 'Rak dapur' : 'Kulkas'
-            )
+            setLokasiDefault((prev) => {
+              const next =
+                prev === 'Kulkas' ? 'Freezer' : prev === 'Freezer' ? 'Rak dapur' : 'Kulkas';
+              saveProfileMeta(user, { lokasiDefault: next });
+              return next;
+            })
           }
           className="w-full p-4 flex items-center justify-between text-left"
         >
