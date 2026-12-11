@@ -154,3 +154,43 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Akun tidak ditemukan.")
 
     return account
+
+def get_current_admin(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
+):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET_KEY,
+            algorithms=[JWT_ALGORITHM]
+        )
+
+        account_id = payload.get("sub")
+        role = payload.get("role")
+
+        if not account_id or role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Akses khusus admin."
+            )
+
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Token tidak valid atau sudah kedaluwarsa."
+        )
+
+    admin = db.query(Admin).filter(
+        Admin.id_admin == account_id
+    ).first()
+
+    if not admin:
+        raise HTTPException(
+            status_code=401,
+            detail="Akun admin tidak ditemukan."
+        )
+
+    return admin

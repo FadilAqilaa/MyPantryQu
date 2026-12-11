@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from models import Admin
 
 from crud import (
     create_food_item,
@@ -20,7 +21,8 @@ from auth_service import (
     register_user,
     authenticate_user,
     create_access_token,
-    get_current_user
+    get_current_user,
+    get_current_admin
 )
 from database import get_db, engine
 from schemas import RegisterRequest, LoginRequest
@@ -380,41 +382,35 @@ def tambah_resep(
         )
 
 # --- FR-05 & FR-09: Lihat dan tambah panduan pengelolaan limbah ---
-@app.get("/waste-guides")
-def daftar_panduan_limbah(jenis_sampah: Optional[str] = None):
-    query = "SELECT id_waste_guide, jenis_sampah, intruksi, id_admin FROM public.waste_guides"
-    params = {}
-    if jenis_sampah:
-        query += " WHERE jenis_sampah ILIKE :jenis_sampah"
-        params["jenis_sampah"] = f"%{jenis_sampah}%"
-
-    with engine.connect() as conn:
-        rows = conn.execute(text(query), params).mappings().all()
-    return {"total": len(rows), "data": [dict(r) for r in rows]}
-
-
 @app.post("/waste-guides", status_code=201)
-def tambah_panduan_limbah(payload: WasteGuideCreate):
+def tambah_panduan_limbah(
+    payload: WasteGuideCreate,
+    current_admin: Admin = Depends(get_current_admin)
+):
     try:
         with engine.begin() as conn:
             row = (
                 conn.execute(
                     text("""
-                        INSERT INTO public.waste_guides (jenis_sampah, intruksi, id_admin)
+                        INSERT INTO public.waste_guides
+                        (jenis_sampah, intruksi, id_admin)
                         VALUES (:jenis_sampah, :intruksi, CAST(:id_admin AS uuid))
                         RETURNING id_waste_guide, jenis_sampah, intruksi, id_admin
                     """),
                     {
                         "jenis_sampah": payload.jenis_sampah,
                         "intruksi": payload.intruksi,
-                        "id_admin": ADMIN_ID_DEFAULT,
+                        "id_admin": str(current_admin.id_admin),
                     },
                 )
                 .mappings()
                 .first()
             )
+
         return {"status": "sukses", "data": dict(row)}
+
     except Exception as exc:
         raise HTTPException(
-            status_code=400, detail=f"Gagal menambah panduan limbah: {exc}"
+            status_code=400,
+            detail=f"Gagal menambah panduan limbah: {exc}"
         )
