@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from models import Admin
 
 from crud import (
     create_food_item,
@@ -526,7 +527,7 @@ def daftar_panduan_limbah(jenis_sampah: Optional[str] = None):
 @app.post("/waste-guides", status_code=201)
 def tambah_panduan_limbah(
     payload: WasteGuideCreate,
-    current_admin=Depends(get_current_admin),
+    current_admin: Admin = Depends(get_current_admin),
 ):
     try:
         with engine.begin() as conn:
@@ -556,7 +557,7 @@ def tambah_panduan_limbah(
 @app.delete("/waste-guides/{guide_id}")
 def hapus_panduan_limbah(
     guide_id: str,
-    current_admin=Depends(get_current_admin),
+    current_admin: Admin = Depends(get_current_admin),
 ):
     with engine.begin() as conn:
         deleted = conn.execute(
@@ -576,7 +577,7 @@ def hapus_panduan_limbah(
 
 # --- ADMIN ENDPOINTS (UC-07 & UC-10) ---
 @app.get("/admin/recipes")
-def daftar_resep_admin(current_admin=Depends(get_current_admin)):
+def daftar_resep_admin(current_admin: Admin = Depends(get_current_admin)):
     with engine.connect() as conn:
         rows = (
             conn.execute(
@@ -596,7 +597,7 @@ def daftar_resep_admin(current_admin=Depends(get_current_admin)):
 @app.post("/admin/recipes", status_code=201)
 def tambah_resep_bawaan_admin(
     payload: RecipeCreate,
-    current_admin=Depends(get_current_admin),
+    current_admin: Admin = Depends(get_current_admin),
 ):
     try:
         with engine.begin() as conn:
@@ -625,7 +626,7 @@ def tambah_resep_bawaan_admin(
 @app.delete("/admin/recipes/{recipe_id}")
 def hapus_resep_bawaan_admin(
     recipe_id: str,
-    current_admin=Depends(get_current_admin),
+    current_admin: Admin = Depends(get_current_admin),
 ):
     with engine.begin() as conn:
         deleted = conn.execute(
@@ -644,7 +645,7 @@ def hapus_resep_bawaan_admin(
 
 
 @app.get("/admin/users")
-def daftar_pengguna_admin(current_admin=Depends(get_current_admin)):
+def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
     with engine.connect() as conn:
         rows = (
             conn.execute(
