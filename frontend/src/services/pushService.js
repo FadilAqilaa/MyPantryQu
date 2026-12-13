@@ -6,6 +6,11 @@ const API_URL =
 const VAPID_PUBLIC_KEY =
   import.meta.env.VITE_VAPID_PUBLIC_KEY;
 
+  console.log(
+  'VAPID KEY TERBACA:',
+  Boolean(VAPID_PUBLIC_KEY)
+);
+
 // Mengubah VAPID Public Key menjadi format Uint8Array
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat(
