@@ -44,6 +44,7 @@ app.add_middleware(
         "https://my-pantry-qu.vercel.app",
         "https://my-pantry-np3xu1aa3-nthng8.vercel.app",
         "https://my-pantry-hsc611bjt-nthng8.vercel.app",
+        "https://my-pantry-bwnnpn19w-nthng8.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
