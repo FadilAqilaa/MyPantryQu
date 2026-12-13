@@ -41,6 +41,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
+        "https://my-pantry-qu.vercel.app",
         "https://my-pantry-np3xu1aa3-nthng8.vercel.app",
         "https://my-pantry-hsc611bjt-nthng8.vercel.app",
     ],
