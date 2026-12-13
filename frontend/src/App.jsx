@@ -60,7 +60,9 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [session, setSession] = useState(() => {
     try {
-      const saved = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      const saved =
+        sessionStorage.getItem(SESSION_STORAGE_KEY) ||
+        localStorage.getItem(SESSION_STORAGE_KEY);
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
@@ -120,6 +122,22 @@ export default function App() {
     setIsTrashModalOpen(true);
   };
 
+  const handleAuthSuccess = (userSession) => {
+    setSession(userSession);
+    setActiveTab(userSession?.role === 'admin' ? 'admin' : 'home');
+  };
+
+  const handleLogout = () => {
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+    setSession(null);
+    setActiveTab('home');
+  };
+
   if (showSplash) {
     return <SplashScreen />;
   }
@@ -129,10 +147,8 @@ export default function App() {
       <LoginPage
         apiUrl={API_URL}
         fallbackLocationId={FALLBACK_LOCATION_ID}
-        onLoginSuccess={(userSession) => {
-          setSession(userSession);
-          setActiveTab(userSession?.role === 'admin' ? 'admin' : 'home');
-        }}
+        onLogin={handleAuthSuccess}
+        onLoginSuccess={handleAuthSuccess}
       />
     );
   }
@@ -159,13 +175,7 @@ export default function App() {
           <button type="button" onClick={() => handleOpenTrashGuide(null)}>
             Panduan Sampah
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              sessionStorage.removeItem(SESSION_STORAGE_KEY);
-              setSession(null);
-            }}
-          >
+          <button type="button" onClick={handleLogout}>
             Keluar
           </button>
         </div>
