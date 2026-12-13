@@ -15,6 +15,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
   const [activeMenu, setActiveMenu] = useState('jenis_bahan');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   // Menu 1: Standar Jenis Bahan (persisten di localStorage)
   const [foodStandards, setFoodStandards] = useState(() => {
@@ -57,6 +58,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
   useEffect(() => {
     const fetchAdminMenuData = async () => {
       setErrorMsg('');
+      setSuccessMsg('');
 
       if (activeMenu === 'info_sampah') {
         setIsLoading(true);
@@ -126,6 +128,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
         masaSimpan: newMasaSimpan.trim(),
       },
     ]);
+    setSuccessMsg(`Jenis bahan "${newJenis.trim()}" berhasil ditambahkan.`);
     setNewJenis('');
     setNewMasaSimpan('');
   };
@@ -144,6 +147,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
     setIsLoading(true);
     setErrorMsg('');
+    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/admin/recipes`, {
         method: 'POST',
@@ -159,6 +163,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
       if (data.data) {
         setAdminRecipes((prev) => [data.data, ...prev]);
       }
+      setSuccessMsg(`Resep "${resepNama.trim()}" berhasil ditambahkan!`);
       setResepNama('');
       setResepBahan('');
       setResepLangkah('');
@@ -172,6 +177,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
   const handleDeleteAdminRecipe = async (recipeId) => {
     if (!hasAdminToken) return;
     setErrorMsg('');
+    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/admin/recipes/${recipeId}`, {
         method: 'DELETE',
@@ -180,6 +186,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Gagal menghapus resep bawaan.');
       setAdminRecipes((prev) => prev.filter((r) => r.id_recipe !== recipeId));
+      setSuccessMsg('Resep bawaan berhasil dihapus.');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -195,6 +202,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
     setIsLoading(true);
     setErrorMsg('');
+    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/waste-guides`, {
         method: 'POST',
@@ -209,6 +217,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
       if (data.data) {
         setWasteGuides((prev) => [data.data, ...prev]);
       }
+      setSuccessMsg(`Panduan sampah "${jenisSampah}" berhasil ditambahkan!`);
       setIntruksiSampah('');
     } catch (err) {
       setErrorMsg(err.message);
@@ -220,6 +229,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
   const handleDeleteWasteGuide = async (guideId) => {
     if (!hasAdminToken) return;
     setErrorMsg('');
+    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/waste-guides/${guideId}`, {
         method: 'DELETE',
@@ -228,6 +238,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || 'Gagal menghapus panduan sampah.');
       setWasteGuides((prev) => prev.filter((g) => g.id_waste_guide !== guideId));
+      setSuccessMsg('Panduan sampah berhasil dihapus.');
     } catch (err) {
       setErrorMsg(err.message);
     }
@@ -284,14 +295,29 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
       <main className="flex-1 p-6 md:p-10">
         {errorMsg && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-100 text-xs text-red-600 font-medium">
+          <div
+            role="alert"
+            className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-100 text-xs text-red-600 font-medium"
+          >
             {errorMsg}
           </div>
         )}
 
+        {successMsg && (
+          <div
+            role="status"
+            className="mb-5 p-3.5 rounded-2xl bg-[#E8F3ED] border border-[#2D7A53]/20 text-xs text-[#2D7A53] font-semibold"
+          >
+            {successMsg}
+          </div>
+        )}
+
         {isLoading && (
-          <div className="mb-5 p-3 rounded-2xl bg-[#E8F3ED] text-xs text-[#2D7A53] font-semibold">
-            Memuat & menyinkronkan data...
+          <div
+            role="status"
+            className="mb-5 p-3 rounded-2xl bg-gray-100 text-xs text-gray-700 font-semibold"
+          >
+            Memuat & menyinkronkan data ke server...
           </div>
         )}
 
@@ -390,6 +416,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
                 value={resepNama}
                 onChange={(e) => setResepNama(e.target.value)}
                 placeholder="Nama resep bawaan"
+                required
                 className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
               />
               <input
@@ -397,10 +424,11 @@ export default function AdminPage({ user, onBackToUserApp }) {
                 value={resepBahan}
                 onChange={(e) => setResepBahan(e.target.value)}
                 placeholder="Bahan utama (pisahkan dengan koma, misal: telur, bayam)"
+                required
                 className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
               />
               <textarea
-                rows={2}
+                rows={3}
                 value={resepLangkah}
                 onChange={(e) => setResepLangkah(e.target.value)}
                 placeholder="Langkah pembuatan (opsional)"
@@ -409,9 +437,9 @@ export default function AdminPage({ user, onBackToUserApp }) {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
+                className="bg-[#2D7A53] hover:bg-[#246343] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
               >
-                <Plus size={14} /> Simpan Resep Bawaan
+                <Plus size={14} /> {isLoading ? 'Menyimpan...' : 'Simpan Resep Bawaan'}
               </button>
             </form>
 
@@ -471,14 +499,15 @@ export default function AdminPage({ user, onBackToUserApp }) {
                 value={intruksiSampah}
                 onChange={(e) => setIntruksiSampah(e.target.value)}
                 placeholder="Tulis instruksi pemilahan sampah..."
+                required
                 className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
               />
               <button
                 type="submit"
                 disabled={isLoading}
-                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
+                className="bg-[#2D7A53] hover:bg-[#246343] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
               >
-                <Plus size={14} /> Tambah Panduan Sampah
+                <Plus size={14} /> {isLoading ? 'Menyimpan...' : 'Tambah Panduan Sampah'}
               </button>
             </form>
 

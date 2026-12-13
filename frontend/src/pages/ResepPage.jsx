@@ -44,7 +44,7 @@ const DUMMY_RECIPES = [
   },
 ];
 
-export default function ResepPage({ items, customRecipes = [], serverRecipes = [], onOpenAddRecipe }) {
+export default function ResepPage({ items = [], customRecipes = [], serverRecipes = [], onOpenAddRecipe }) {
   const [selectedFilter, setSelectedFilter] = useState('Semua');
   const [activeRecipe, setActiveRecipe] = useState(null);
 
@@ -65,7 +65,7 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
 
   const filteredRecipes = allRecipes.filter((resep) => {
     if (selectedFilter === 'Semua') return true;
-    return resep.bahanUtama.some((b) => b.includes(selectedFilter.toLowerCase()));
+    return (resep.bahanUtama || []).some((b) => b.includes(selectedFilter.toLowerCase()));
   });
 
   return (
@@ -79,6 +79,7 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
         </div>
         {onOpenAddRecipe && (
           <button
+            type="button"
             onClick={onOpenAddRecipe}
             className="p-2.5 bg-[#2D7A53] text-white rounded-xl shadow-sm hover:bg-[#246343]"
             title="Tambah Resep Andalan"
@@ -91,6 +92,7 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
       <div className="flex gap-2 overflow-x-auto pb-2 mb-4 no-scrollbar">
         {filterTags.map((tag) => (
           <button
+            type="button"
             key={tag}
             onClick={() => setSelectedFilter(tag)}
             className={`px-4 py-1.5 rounded-full text-xs font-semibold flex-shrink-0 transition-colors ${
@@ -111,11 +113,12 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
       ) : (
         <div className="space-y-3.5">
           {filteredRecipes.map((resep) => {
-            const adaBahan = resep.bahanUtama.filter((b) =>
+            const bahanUtama = resep.bahanUtama || [];
+            const adaBahan = bahanUtama.filter((b) =>
               inventoryNames.some((inv) => inv.includes(b))
             );
             const kurangBahan = [
-              ...resep.bahanUtama.filter((b) => !adaBahan.includes(b)),
+              ...bahanUtama.filter((b) => !adaBahan.includes(b)),
               ...(resep.bahanTambahan || []),
             ];
 
@@ -125,6 +128,13 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
                 onClick={() => setActiveRecipe(resep)}
                 className="bg-white p-4 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] cursor-pointer hover:bg-gray-50 transition-colors"
               >
+                {resep.foto_url && (
+                  <img
+                    src={resep.foto_url}
+                    alt={resep.nama}
+                    className="w-full h-36 object-cover rounded-xl mb-3"
+                  />
+                )}
                 <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {resep.waktu || '15 menit'} · {resep.tingkat || 'Mudah'}
@@ -148,8 +158,21 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
       )}
 
       {activeRecipe && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto">
-          <div className="bg-white w-full rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto animate-sheet-up">
+        <div
+          onClick={() => setActiveRecipe(null)}
+          className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto animate-sheet-up"
+          >
+            {activeRecipe.foto_url && (
+              <img
+                src={activeRecipe.foto_url}
+                alt={activeRecipe.nama}
+                className="w-full h-44 object-cover rounded-2xl mb-4"
+              />
+            )}
             <h3 className="text-xl font-bold text-gray-900">{activeRecipe.nama}</h3>
             <p className="text-xs text-gray-500 mt-1 mb-4">
               {activeRecipe.waktu || '15 menit'} · {activeRecipe.tingkat || 'Mudah'}
@@ -161,6 +184,7 @@ export default function ResepPage({ items, customRecipes = [], serverRecipes = [
               ))}
             </ol>
             <button
+              type="button"
               onClick={() => setActiveRecipe(null)}
               className="w-full bg-[#2D7A53] text-white font-semibold py-3 rounded-xl text-sm"
             >
