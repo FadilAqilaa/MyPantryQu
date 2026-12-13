@@ -13,18 +13,27 @@ export default function AdminPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setSuccessMsg(null);
 
+    const cleanNama = namaResep.trim();
+    const cleanBahan = bahan.trim();
+    const cleanLangkah = langkahPembuatan.trim();
+
+    if (!cleanNama || !cleanBahan) {
+      setError("Nama resep dan bahan-bahan wajib diisi.");
+      return;
+    }
+
+    setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/recipes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          nama_resep: namaResep.trim(),
-          bahan: bahan.trim(),
-          langkah_pembuatan: langkahPembuatan.trim() || null,
+          nama_resep: cleanNama,
+          bahan: cleanBahan,
+          langkah_pembuatan: cleanLangkah || null,
           id_admin: ADMIN_ID_DEFAULT,
         }),
       });
@@ -34,7 +43,7 @@ export default function AdminPage() {
         throw new Error(data.detail || `Gagal menyimpan resep (HTTP ${res.status})`);
       }
 
-      setSuccessMsg(`Resep "${namaResep.trim()}" berhasil ditambahkan!`);
+      setSuccessMsg(`Resep "${cleanNama}" berhasil ditambahkan!`);
       setNamaResep("");
       setBahan("");
       setLangkahPembuatan("");
