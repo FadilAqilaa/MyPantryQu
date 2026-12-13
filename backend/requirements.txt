@@ -3,3 +3,7 @@ uvicorn
 sqlalchemy
 psycopg2-binary
 python-dotenv
+supabase
+email-validator
+pwdlib[argon2]
+PyJWT
