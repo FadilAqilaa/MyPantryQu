@@ -39,7 +39,11 @@ app = FastAPI(title="API PantryKu")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://my-pantry-hsc611bjt-nthng8.vercel.app",
+        "https://DOMAIN-UTAMA-KAMU.vercel.app",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
