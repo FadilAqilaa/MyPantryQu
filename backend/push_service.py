@@ -1,27 +1,44 @@
 
-import json
 import os
+import json
+import base64
 
 from dotenv import load_dotenv
 from pywebpush import webpush, WebPushException
 
+from cryptography.hazmat.primitives.serialization import (
+    load_pem_private_key,
+)
+
 load_dotenv()
 
-VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY")
-VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY")
-VAPID_SUBJECT = os.getenv("VAPID_SUBJECT")
+
+def get_vapid_config():
+    public_key = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+    private_key = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+    subject = os.getenv("VAPID_SUBJECT", "").strip()
+
+    # Mendukung ENV yang menyimpan newline sebagai karakter \n
+    private_key = private_key.replace("\\n", "\n")
+
+    # Menghapus tanda kutip jika tidak sengaja ikut tersimpan
+    private_key = private_key.strip('"').strip("'").strip()
+
+    return public_key, private_key, subject
 
 
 def validate_vapid_config():
+    public_key, private_key, subject = get_vapid_config()
+
     missing = []
 
-    if not VAPID_PUBLIC_KEY:
+    if not public_key:
         missing.append("VAPID_PUBLIC_KEY")
 
-    if not VAPID_PRIVATE_KEY:
+    if not private_key:
         missing.append("VAPID_PRIVATE_KEY")
 
-    if not VAPID_SUBJECT:
+    if not subject:
         missing.append("VAPID_SUBJECT")
 
     if missing:
@@ -30,28 +47,76 @@ def validate_vapid_config():
             + ", ".join(missing)
         )
 
+    try:
+        # Membaca Private Key PEM
+        key = load_pem_private_key(
+            private_key.encode("utf-8"),
+            password=None,
+        )
 
-def send_push_notification(subscription, title, body, url="/", tag=None):
+        # Memastikan menggunakan kurva P-256
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        if not isinstance(key, ec.EllipticCurvePrivateKey):
+            raise ValueError("Private Key bukan EC Private Key.")
+
+        if not isinstance(key.curve, ec.SECP256R1):
+            raise ValueError("Private Key harus menggunakan kurva P-256.")
+
+        # Menghasilkan Public Key dari Private Key
+        numbers = key.public_key().public_numbers()
+
+        raw_public = (
+            b"\x04"
+            + numbers.x.to_bytes(32, "big")
+            + numbers.y.to_bytes(32, "big")
+        )
+
+        derived_public = base64.urlsafe_b64encode(
+            raw_public
+        ).rstrip(b"=").decode("ascii")
+
+        # Memastikan Public Key cocok
+        if derived_public != public_key:
+            raise ValueError(
+                "VAPID_PUBLIC_KEY tidak cocok dengan VAPID_PRIVATE_KEY."
+            )
+
+    except Exception as error:
+        raise RuntimeError(
+            f"Validasi VAPID gagal: {type(error).__name__}: {error}"
+        ) from error
+
+    return public_key, private_key, subject
+
+
+def send_push_notification(
+    subscription,
+    title,
+    body,
+    url="/",
+    tag=None,
+):
     """
     Mengirim satu Web Push ke perangkat pengguna.
     """
 
-    validate_vapid_config()
-
-    payload = {
-        "title": title,
-        "body": body,
-        "url": url,
-        "tag": tag or "mypantryqu-notification",
-    }
-
     try:
+        public_key, private_key, subject = validate_vapid_config()
+
+        payload = {
+            "title": title,
+            "body": body,
+            "url": url,
+            "tag": tag or "mypantryqu-notification",
+        }
+
         response = webpush(
             subscription_info=subscription,
             data=json.dumps(payload),
-            vapid_private_key=VAPID_PRIVATE_KEY,
+            vapid_private_key=private_key,
             vapid_claims={
-                "sub": VAPID_SUBJECT,
+                "sub": subject,
             },
             ttl=60 * 60,
         )
