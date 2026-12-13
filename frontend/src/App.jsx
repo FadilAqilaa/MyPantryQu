@@ -157,6 +157,8 @@ export default function App() {
     <div style={{ minHeight: '100vh', paddingBottom: '84px', backgroundColor: '#f8fafc', color: '#0f172a' }}>
       <header
         style={{
+          position: 'relative',
+          zIndex: 30,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -223,6 +225,7 @@ export default function App() {
           <ResepPage
             items={items}
             customRecipes={customRecipes}
+            onOpenAddRecipe={() => setIsResepAndalanOpen(true)}
             onOpenResepAndalan={() => setIsResepAndalanOpen(true)}
           />
         )}
@@ -247,6 +250,7 @@ export default function App() {
       <BottomNav
         activeTab={activeTab}
         onChangeTab={setActiveTab}
+        setActiveTab={setActiveTab}
         isAdmin={session?.role === 'admin'}
       />
 
