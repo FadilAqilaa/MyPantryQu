@@ -130,73 +130,317 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
         },
     }
 
+# ==========================================
+# PROFIL DAN PREFERENSI PENGGUNA
+# ==========================================
+
+@app.get("/users/me")
+def get_my_profile(
+    current_user=Depends(get_current_user),
+):
+    """
+    Mengambil profil dan preferensi pengguna
+    berdasarkan akun yang sedang login.
+    """
+
+    uid = str(current_user.id_user)
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT
+                        id_user,
+                        nama,
+                        username,
+                        satuan_default,
+                        lokasi_default,
+                        notif_kedaluwarsa,
+                        izin_perangkat
+                    FROM public.users
+                    WHERE id_user = CAST(:uid AS uuid)
+                    LIMIT 1
+                """),
+                {"uid": uid},
+            ).mappings().first()
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="Pengguna tidak ditemukan."
+            )
+
+        return {
+            "message": "Profil berhasil diambil.",
+            "user": {
+                "id": str(row["id_user"]),
+                "nama": row["nama"],
+                "username": row["username"],
+                "satuanDefault": row["satuan_default"] or "pcs",
+                "lokasiDefault": row["lokasi_default"] or "Kulkas",
+                "notifKedaluwarsa": row["notif_kedaluwarsa"],
+                "izinPerangkat": row["izin_perangkat"],
+            }
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal mengambil data profil pengguna."
+        )
+
 
 @app.put("/users/me")
 def update_my_profile(
     payload: dict,
     current_user=Depends(get_current_user),
 ):
-    uid = _extract_user_id(current_user)
-    clean_nama = (payload.get("nama") or "").strip()
-    clean_username = (payload.get("username") or "").replace(" ", "").strip().lower()
+    """
+    Memperbarui nama, username, dan preferensi pengguna.
+    Hanya data yang dikirim yang akan diperbarui.
+    """
 
-    if not clean_nama and not clean_username:
-        raise HTTPException(status_code=400, detail="Nama atau username wajib diisi.")
+    uid = str(current_user.id_user)
+
+    # --------------------------------------
+    # VALIDASI NAMA
+    # --------------------------------------
+
+    clean_nama = None
+
+    if "nama" in payload:
+        clean_nama = (payload.get("nama") or "").strip()
+
+        if not clean_nama:
+            raise HTTPException(
+                status_code=400,
+                detail="Nama tidak boleh kosong."
+            )
+
+    # --------------------------------------
+    # VALIDASI USERNAME
+    # --------------------------------------
+
+    clean_username = None
+
+    if "username" in payload:
+        clean_username = (
+            (payload.get("username") or "")
+            .replace(" ", "")
+            .strip()
+            .lower()
+        )
+
+        if len(clean_username) < 3:
+            raise HTTPException(
+                status_code=400,
+                detail="Username minimal 3 karakter."
+            )
+
+    # --------------------------------------
+    # VALIDASI SATUAN DEFAULT
+    # --------------------------------------
+
+    satuan_default = None
+
+    if "satuanDefault" in payload:
+        satuan_default = payload.get("satuanDefault")
+
+        allowed_units = {
+            "pcs",
+            "ikat",
+            "kg",
+            "gram",
+            "liter",
+            "porsi",
+        }
+
+        if satuan_default not in allowed_units:
+            raise HTTPException(
+                status_code=400,
+                detail="Satuan default tidak valid."
+            )
+
+    # --------------------------------------
+    # VALIDASI LOKASI DEFAULT
+    # --------------------------------------
+
+    lokasi_default = None
+
+    if "lokasiDefault" in payload:
+        lokasi_default = payload.get("lokasiDefault")
+
+        allowed_locations = {
+            "Kulkas",
+            "Freezer",
+            "Rak dapur",
+        }
+
+        if lokasi_default not in allowed_locations:
+            raise HTTPException(
+                status_code=400,
+                detail="Lokasi default tidak valid."
+            )
+
+    # --------------------------------------
+    # VALIDASI PENGINGAT KEDALUWARSA
+    # --------------------------------------
+
+    notif_kedaluwarsa = None
+
+    if "notifKedaluwarsa" in payload:
+        notif_kedaluwarsa = payload.get("notifKedaluwarsa")
+
+        if not isinstance(notif_kedaluwarsa, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="Pengaturan notifikasi harus true atau false."
+            )
+
+    # --------------------------------------
+    # VALIDASI IZIN PERANGKAT
+    # --------------------------------------
+
+    izin_perangkat = None
+
+    if "izinPerangkat" in payload:
+        izin_perangkat = payload.get("izinPerangkat")
+
+        if not isinstance(izin_perangkat, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="Izin perangkat harus true atau false."
+            )
+
+    # --------------------------------------
+    # PASTIKAN ADA DATA YANG DIKIRIM
+    # --------------------------------------
+
+    allowed_fields = {
+        "nama",
+        "username",
+        "satuanDefault",
+        "lokasiDefault",
+        "notifKedaluwarsa",
+        "izinPerangkat",
+    }
+
+    if not any(key in payload for key in allowed_fields):
+        raise HTTPException(
+            status_code=400,
+            detail="Tidak ada data yang perlu diperbarui."
+        )
+
+    # --------------------------------------
+    # SIMPAN KE DATABASE SUPABASE
+    # --------------------------------------
 
     try:
         with engine.begin() as conn:
-            if clean_username:
-                dup = conn.execute(
+
+            # Periksa username duplikat
+            if clean_username is not None:
+
+                duplicate = conn.execute(
                     text("""
                         SELECT 1
                         FROM public.users
                         WHERE LOWER(username) = :username
-                          AND id_user <> CAST(:uid AS uuid)
+                        AND id_user <> CAST(:uid AS uuid)
                         LIMIT 1
                     """),
-                    {"username": clean_username, "uid": uid},
+                    {
+                        "username": clean_username,
+                        "uid": uid,
+                    },
                 ).first()
-                if dup:
+
+                if duplicate:
                     raise HTTPException(
                         status_code=400,
-                        detail="Username sudah digunakan akun lain.",
+                        detail="Username sudah digunakan."
                     )
 
+            # Update hanya kolom yang dikirim
             row = conn.execute(
                 text("""
                     UPDATE public.users
                     SET
                         nama = COALESCE(:nama, nama),
-                        username = COALESCE(:username, username)
+                        username = COALESCE(:username, username),
+
+                        satuan_default = COALESCE(
+                            :satuan_default,
+                            satuan_default
+                        ),
+
+                        lokasi_default = COALESCE(
+                            :lokasi_default,
+                            lokasi_default
+                        ),
+
+                        notif_kedaluwarsa = COALESCE(
+                            :notif_kedaluwarsa,
+                            notif_kedaluwarsa
+                        ),
+
+                        izin_perangkat = COALESCE(
+                            :izin_perangkat,
+                            izin_perangkat
+                        )
+
                     WHERE id_user = CAST(:uid AS uuid)
-                    RETURNING id_user, nama, username
+
+                    RETURNING
+                        id_user,
+                        nama,
+                        username,
+                        satuan_default,
+                        lokasi_default,
+                        notif_kedaluwarsa,
+                        izin_perangkat
                 """),
                 {
-                    "nama": clean_nama or None,
-                    "username": clean_username or None,
+                    "nama": clean_nama,
+                    "username": clean_username,
+                    "satuan_default": satuan_default,
+                    "lokasi_default": lokasi_default,
+                    "notif_kedaluwarsa": notif_kedaluwarsa,
+                    "izin_perangkat": izin_perangkat,
                     "uid": uid,
                 },
             ).mappings().first()
 
             if not row:
-                raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+                raise HTTPException(
+                    status_code=404,
+                    detail="Pengguna tidak ditemukan."
+                )
 
         return {
-            "message": "Profil berhasil diperbarui.",
+            "message": "Profil dan preferensi berhasil diperbarui.",
             "user": {
                 "id": str(row["id_user"]),
                 "nama": row["nama"],
                 "username": row["username"],
-            },
+                "satuanDefault": row["satuan_default"] or "pcs",
+                "lokasiDefault": row["lokasi_default"] or "Kulkas",
+                "notifKedaluwarsa": row["notif_kedaluwarsa"],
+                "izinPerangkat": row["izin_perangkat"],
+            }
         }
+
     except HTTPException:
         raise
-    except Exception as exc:
+
+    except Exception:
         raise HTTPException(
             status_code=500,
-            detail=f"Gagal memperbarui profil di database: {exc}",
+            detail="Gagal memperbarui profil dan preferensi pengguna."
         )
-
 
 # --- LOKASI PENYIMPANAN ---
 @app.get("/storage-locations")
