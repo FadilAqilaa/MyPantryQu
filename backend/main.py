@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from models import Admin
+from models import Notification, FoodItem
 
 from crud import (
     create_food_item,
@@ -903,3 +904,146 @@ def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
             .all()
         )
     return {"total": len(rows), "data": [dict(r) for r in rows]}
+
+@app.get("/notifications")
+def daftar_notifikasi(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    uid = current_user.id_user
+    hari_ini = date.today()
+
+    # Periksa preferensi notifikasi pengguna
+    notif_enabled = db.execute(
+        text("""
+            SELECT notif_kedaluwarsa
+            FROM public.users
+            WHERE id_user = CAST(:uid AS uuid)
+        """),
+        {"uid": str(uid)}
+    ).scalar()
+
+    # Buat notifikasi otomatis jika fitur aktif
+    if notif_enabled:
+        foods = (
+            db.query(FoodItem)
+            .filter(FoodItem.id_user == uid)
+            .all()
+        )
+
+        for food in foods:
+            sisa_hari = (
+                food.tanggal_kadaluwarsa - hari_ini
+            ).days
+
+            pesan = None
+
+            if sisa_hari == 3:
+                pesan = (
+                    f"Bahan {food.nama} akan kedaluwarsa "
+                    f"pada {food.tanggal_kadaluwarsa} (3 hari lagi)."
+                )
+
+            elif sisa_hari <= 0:
+                pesan = (
+                    f"Bahan {food.nama} sudah kedaluwarsa "
+                    f"pada {food.tanggal_kadaluwarsa}."
+                )
+
+            if pesan:
+                # Cegah notifikasi yang sama dibuat berulang
+                existing = (
+                    db.query(Notification)
+                    .filter(
+                        Notification.id_user == uid,
+                        Notification.pesan == pesan
+                    )
+                    .first()
+                )
+
+                if not existing:
+                    notification = Notification(
+                        pesan=pesan,
+                        tanggal=hari_ini,
+                        status="belum_dibaca",
+                        id_user=uid
+                    )
+
+                    db.add(notification)
+
+        db.commit()
+
+    # Ambil seluruh notifikasi milik pengguna
+    notifications = (
+        db.query(Notification)
+        .filter(Notification.id_user == uid)
+        .order_by(Notification.tanggal.desc())
+        .all()
+    )
+
+    data = [
+        {
+            "id_notification": str(n.id_notification),
+            "pesan": n.pesan,
+            "tanggal": str(n.tanggal),
+            "status": n.status
+        }
+        for n in notifications
+    ]
+
+    return {
+        "total": len(data),
+        "belum_dibaca": sum(
+            1 for n in data
+            if n["status"] == "belum_dibaca"
+        ),
+        "data": data
+    }
+
+@app.put("/notifications/{notification_id}/read")
+def baca_notifikasi(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    notification = (
+        db.query(Notification)
+        .filter(
+            Notification.id_notification == notification_id,
+            Notification.id_user == current_user.id_user
+        )
+        .first()
+    )
+
+    if not notification:
+        raise HTTPException(
+            status_code=404,
+            detail="Notifikasi tidak ditemukan."
+        )
+
+    notification.status = "dibaca"
+
+    db.commit()
+
+    return {
+        "message": "Notifikasi berhasil ditandai sudah dibaca."
+    }
+
+@app.put("/notifications/read-all")
+def baca_semua_notifikasi(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    db.query(Notification).filter(
+        Notification.id_user == current_user.id_user,
+        Notification.status == "belum_dibaca"
+    ).update(
+        {"status": "dibaca"},
+        synchronize_session=False
+    )
+
+    db.commit()
+
+    return {
+        "message": "Semua notifikasi berhasil dibaca."
+    }

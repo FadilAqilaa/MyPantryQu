@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
+
 import SplashScreen from './components/SplashScreen';
 import LoginPage, { SESSION_STORAGE_KEY } from './pages/LoginPage';
 import HomePage from './pages/HomePage';
@@ -7,6 +8,7 @@ import InventarisPage from './pages/InventarisPage';
 import ResepPage from './pages/ResepPage';
 import ProfilPage from './pages/ProfilPage';
 import AdminPage from './pages/AdminPage';
+
 import BottomNav from './components/BottomNav';
 import AddFoodModal from './components/AddFoodModal';
 import DetailFoodModal from './components/DetailFoodModal';
@@ -20,6 +22,10 @@ const API_URL =
 
 const FALLBACK_LOCATION_ID =
   'd9162426-e92a-4d60-b435-dd96042d0ed3';
+
+// ==========================================
+// DATA AWAL
+// ==========================================
 
 const INITIAL_ITEMS = [
   {
@@ -132,7 +138,7 @@ function normalizeLocationLabel(rawName) {
 }
 
 // ==========================================
-// NORMALISASI DATA PREFERENSI
+// NORMALISASI PREFERENSI USER
 // ==========================================
 
 function normalizeUserPreferences(profile, previousUser) {
@@ -179,6 +185,11 @@ function normalizeUserPreferences(profile, previousUser) {
 // ==========================================
 
 export default function App() {
+
+  // ==========================================
+  // STATE USER
+  // ==========================================
+
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem(SESSION_STORAGE_KEY);
@@ -195,14 +206,26 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [isAdminMode, setIsAdminMode] = useState(false);
 
+  // ==========================================
+  // STATE INVENTARIS
+  // ==========================================
+
   const [items, setItems] = useState(INITIAL_ITEMS);
   const [storageLocations, setStorageLocations] = useState([]);
+
+  // ==========================================
+  // STATE RESEP
+  // ==========================================
 
   const [customRecipes, setCustomRecipes] = useState(
     INITIAL_CUSTOM_RECIPES
   );
 
   const [serverRecipes, setServerRecipes] = useState([]);
+
+  // ==========================================
+  // STATE MODAL
+  // ==========================================
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
@@ -213,18 +236,27 @@ export default function App() {
   const [isResepAndalanOpen, setIsResepAndalanOpen] = useState(false);
 
   // ==========================================
+  // STATE NOTIFIKASI
+  // ==========================================
+
+  const [notifications, setNotifications] = useState([]);
+  const [isNotifLoading, setIsNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState('');
+
+  // ==========================================
   // HEADER AUTHENTICATION
   // ==========================================
 
   const getAuthHeaders = (token) => ({
     'Content-Type': 'application/json',
+
     ...(token
       ? { Authorization: `Bearer ${token}` }
       : {}),
   });
 
   // ==========================================
-  // SIMPAN SESI PENGGUNA
+  // SIMPAN SESI USER
   // ==========================================
 
   const updateUserSession = (updatedUser) => {
@@ -241,6 +273,144 @@ export default function App() {
 
       return merged;
     });
+  };
+
+  // ==========================================
+  // AMBIL NOTIFIKASI DARI BACKEND
+  // ==========================================
+
+  const fetchNotifications = async () => {
+    if (!user?.access_token || user?.role === 'admin') {
+      return;
+    }
+
+    setIsNotifLoading(true);
+    setNotifError('');
+
+    try {
+      const response = await fetch(
+        `${API_URL}/notifications`,
+        {
+          method: 'GET',
+          headers: getAuthHeaders(user.access_token),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.detail || 'Gagal mengambil notifikasi.'
+        );
+      }
+
+      setNotifications(
+        Array.isArray(result.data)
+          ? result.data
+          : []
+      );
+
+    } catch (error) {
+      console.error(
+        'Gagal mengambil notifikasi:',
+        error
+      );
+
+      setNotifError(error.message);
+
+    } finally {
+      setIsNotifLoading(false);
+    }
+  };
+
+  // ==========================================
+  // TANDAI SATU NOTIFIKASI SUDAH DIBACA
+  // ==========================================
+
+  const handleMarkNotificationRead = async (notificationId) => {
+    if (!user?.access_token) return;
+
+    try {
+      const response = await fetch(
+        `${API_URL}/notifications/${notificationId}/read`,
+        {
+          method: 'PUT',
+          headers: getAuthHeaders(user.access_token),
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.detail || 'Gagal memperbarui notifikasi.'
+        );
+      }
+
+      setNotifications((previous) =>
+        previous.map((item) =>
+          item.id_notification === notificationId
+            ? {
+                ...item,
+                status: 'dibaca',
+              }
+            : item
+        )
+      );
+
+      setNotifError('');
+
+    } catch (error) {
+      console.error(
+        'Gagal menandai notifikasi:',
+        error
+      );
+
+      setNotifError(error.message);
+    }
+  };
+
+  // ==========================================
+  // TANDAI SEMUA NOTIFIKASI SUDAH DIBACA
+  // ==========================================
+
+  const handleMarkAllNotificationsRead = async () => {
+    if (!user?.access_token) return;
+
+    try {
+      const response = await fetch(
+        `${API_URL}/notifications/read-all`,
+        {
+          method: 'PUT',
+          headers: getAuthHeaders(user.access_token),
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.detail || 'Gagal memperbarui notifikasi.'
+        );
+      }
+
+      setNotifications((previous) =>
+        previous.map((item) => ({
+          ...item,
+          status: 'dibaca',
+        }))
+      );
+
+      setNotifError('');
+
+    } catch (error) {
+      console.error(
+        'Gagal menandai semua notifikasi:',
+        error
+      );
+
+      setNotifError(error.message);
+    }
   };
 
   // ==========================================
@@ -298,6 +468,7 @@ export default function App() {
 
     const fetchUserData = async () => {
       try {
+
         // --------------------------------------
         // 1. AMBIL PROFIL DAN PREFERENSI
         // --------------------------------------
@@ -321,8 +492,6 @@ export default function App() {
             }
 
             const profileJson = await profileRes.json();
-
-            // Backend mengembalikan { message, user }
             const profile = profileJson.user || profileJson;
 
             if (!cancelled) {
@@ -347,6 +516,7 @@ export default function App() {
                 return updatedUser;
               });
             }
+
           } catch (profileError) {
             console.error(
               'Gagal memuat profil dan preferensi:',
@@ -386,11 +556,10 @@ export default function App() {
 
         if (cancelled) return;
 
-        // Admin tidak perlu mengambil inventaris pengguna.
         if (user.role === 'admin') return;
 
         // --------------------------------------
-        // 3. AMBIL INVENTARIS BAHAN MAKANAN
+        // 3. AMBIL INVENTARIS
         // --------------------------------------
 
         const foodRes = await fetch(
@@ -437,7 +606,7 @@ export default function App() {
         }
 
         // --------------------------------------
-        // 4. AMBIL RESEP DARI BACKEND
+        // 4. AMBIL RESEP
         // --------------------------------------
 
         const recipeRes = await fetch(
@@ -481,10 +650,11 @@ export default function App() {
             setServerRecipes(mappedRecipes);
           }
         }
+
       } catch (error) {
         if (!cancelled) {
           console.error(
-            'Gagal menyinkronkan data dari backend:',
+            'Gagal menyinkronkan data backend:',
             error
           );
         }
@@ -496,7 +666,68 @@ export default function App() {
     return () => {
       cancelled = true;
     };
+
   }, [user?.access_token, user?.role]);
+
+  // ==========================================
+  // AMBIL NOTIFIKASI KETIKA MODAL DIBUKA
+  // ==========================================
+
+  useEffect(() => {
+    if (!isNotifOpen || !user?.access_token) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadNotifications = async () => {
+      setIsNotifLoading(true);
+      setNotifError('');
+
+      try {
+        const response = await fetch(
+          `${API_URL}/notifications`,
+          {
+            headers: getAuthHeaders(user.access_token),
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.detail || 'Gagal mengambil notifikasi.'
+          );
+        }
+
+        if (!cancelled) {
+          setNotifications(
+            Array.isArray(result.data)
+              ? result.data
+              : []
+          );
+        }
+
+      } catch (error) {
+        if (!cancelled) {
+          console.error(error);
+          setNotifError(error.message);
+        }
+
+      } finally {
+        if (!cancelled) {
+          setIsNotifLoading(false);
+        }
+      }
+    };
+
+    loadNotifications();
+
+    return () => {
+      cancelled = true;
+    };
+
+  }, [isNotifOpen, user?.access_token]);
 
   // ==========================================
   // SPLASH DAN LOGIN
@@ -545,7 +776,7 @@ export default function App() {
   }
 
   // ==========================================
-  // MENCARI ID LOKASI BERDASARKAN LABEL
+  // MENCARI ID LOKASI
   // ==========================================
 
   const resolveLocationIdByLabel = (label, fallbackId) => {
@@ -653,6 +884,7 @@ export default function App() {
             await res.text()
           );
         }
+
       } else {
         const res = await fetch(
           `${API_URL}/food-items`,
@@ -685,6 +917,7 @@ export default function App() {
           );
         }
       }
+
     } catch (error) {
       console.error(
         'Gagal menyimpan bahan ke backend:',
@@ -726,9 +959,10 @@ export default function App() {
             await res.text()
           );
         }
+
       } catch (error) {
         console.error(
-          'Gagal menghapus bahan di backend:',
+          'Gagal menghapus bahan:',
           error
         );
       }
@@ -795,15 +1029,17 @@ export default function App() {
               ...previousRecipes,
             ]);
           }
+
         } else {
           console.error(
             'Server gagal menyimpan resep:',
             await res.text()
           );
         }
+
       } catch (error) {
         console.error(
-          'Gagal menyimpan resep ke backend:',
+          'Gagal menyimpan resep:',
           error
         );
       }
@@ -838,9 +1074,10 @@ export default function App() {
             data.detail || 'Server gagal menghapus resep.'
           );
         }
+
       } catch (error) {
         console.error(
-          'Gagal menghapus resep di backend:',
+          'Gagal menghapus resep:',
           error
         );
 
@@ -854,11 +1091,15 @@ export default function App() {
     }
 
     setCustomRecipes((previousRecipes) =>
-      previousRecipes.filter((recipe) => recipe.id !== id)
+      previousRecipes.filter(
+        (recipe) => recipe.id !== id
+      )
     );
 
     setServerRecipes((previousRecipes) =>
-      previousRecipes.filter((recipe) => recipe.id !== id)
+      previousRecipes.filter(
+        (recipe) => recipe.id !== id
+      )
     );
   };
 
@@ -876,6 +1117,10 @@ export default function App() {
     setCustomRecipes(INITIAL_CUSTOM_RECIPES);
     setServerRecipes([]);
 
+    setNotifications([]);
+    setNotifError('');
+    setIsNotifLoading(false);
+
     setIsAdminMode(false);
     setActiveTab('home');
 
@@ -883,6 +1128,7 @@ export default function App() {
     setEditingItem(null);
     setSelectedItem(null);
     setItemToTrash(null);
+
     setIsNotifOpen(false);
     setIsResepAndalanOpen(false);
   };
@@ -906,17 +1152,19 @@ export default function App() {
   ];
 
   // ==========================================
-  // TAMPILAN UTAMA
+  // RENDER UTAMA
   // ==========================================
 
   return (
     <div className="bg-gray-900 min-h-screen">
+
       <div className="max-w-md mx-auto min-h-screen bg-[#F8F9F8] relative shadow-2xl overflow-x-hidden">
 
         <div
           key={activeTab}
           className="animate-page-enter"
         >
+
           {/* BERANDA */}
 
           {activeTab === 'home' && (
@@ -968,9 +1216,12 @@ export default function App() {
               onLogout={handleLogout}
             />
           )}
+
         </div>
 
+        {/* ================================== */}
         {/* MODAL TAMBAH / EDIT BAHAN */}
+        {/* ================================== */}
 
         <AddFoodModal
           isOpen={isAddModalOpen}
@@ -992,15 +1243,19 @@ export default function App() {
           onSave={handleSaveFood}
         />
 
+        {/* ================================== */}
         {/* DETAIL BAHAN */}
+        {/* ================================== */}
 
         <DetailFoodModal
           item={selectedItem}
           onClose={() => setSelectedItem(null)}
+
           onTrashClick={(item) => {
             setSelectedItem(null);
             setItemToTrash(item);
           }}
+
           onEditClick={(item) => {
             setSelectedItem(null);
             setEditingItem(item);
@@ -1008,7 +1263,9 @@ export default function App() {
           }}
         />
 
+        {/* ================================== */}
         {/* PANDUAN PEMILAHAN SAMPAH */}
+        {/* ================================== */}
 
         <TrashGuideModal
           item={itemToTrash}
@@ -1016,19 +1273,35 @@ export default function App() {
           onCancel={() => setItemToTrash(null)}
         />
 
-        {/* NOTIFIKASI */}
+        {/* ================================== */}
+        {/* NOTIFICATION MODAL */}
+        {/* ================================== */}
 
         <NotificationModal
           isOpen={isNotifOpen}
           onClose={() => setIsNotifOpen(false)}
-          items={items}
+
+          notifications={notifications}
+
+          loading={isNotifLoading}
+          error={notifError}
+
           notifEnabled={
-            (user?.notifKedaluwarsa ?? true) &&
-            (user?.izinPerangkat ?? true)
+            user?.notifKedaluwarsa ?? true
           }
+
+          onMarkRead={handleMarkNotificationRead}
+
+          onMarkAllRead={
+            handleMarkAllNotificationsRead
+          }
+
+          onRefresh={fetchNotifications}
         />
 
+        {/* ================================== */}
         {/* RESEP ANDALAN */}
+        {/* ================================== */}
 
         <ResepAndalanModal
           isOpen={isResepAndalanOpen}
@@ -1038,7 +1311,9 @@ export default function App() {
           onDeleteRecipe={handleDeleteCustomRecipe}
         />
 
+        {/* ================================== */}
         {/* NAVIGASI BAWAH */}
+        {/* ================================== */}
 
         <BottomNav
           activeTab={activeTab}
