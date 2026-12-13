@@ -4,11 +4,15 @@ import {
   ArrowLeft,
   Bell,
   CheckCheck,
-  Clock,
   AlertTriangle,
   CheckCircle2,
   RefreshCw,
   Inbox,
+  Smartphone,
+  BellRing,
+  BellOff,
+  Send,
+  ShieldCheck,
 } from 'lucide-react';
 
 export default function NotificationModal({
@@ -21,6 +25,16 @@ export default function NotificationModal({
   onMarkRead,
   onMarkAllRead,
   onRefresh,
+
+  // Push notification
+  pushSupported = false,
+  pushPermission = 'default',
+  pushSubscribed = false,
+  pushLoading = false,
+  pushError = '',
+  onEnablePush,
+  onDisablePush,
+  onTestPush,
 }) {
   if (!isOpen) return null;
 
@@ -60,7 +74,6 @@ export default function NotificationModal({
         bg: 'bg-red-100',
         color: 'text-red-600',
         label: 'Peringatan',
-        badge: 'bg-red-100 text-red-700',
       };
     }
 
@@ -70,7 +83,6 @@ export default function NotificationModal({
         bg: 'bg-green-100',
         color: 'text-green-600',
         label: 'Rekomendasi',
-        badge: 'bg-green-100 text-green-700',
       };
     }
 
@@ -79,14 +91,12 @@ export default function NotificationModal({
       bg: 'bg-yellow-100',
       color: 'text-yellow-600',
       label: 'Informasi',
-      badge: 'bg-yellow-100 text-yellow-700',
     };
   };
 
   const renderNotification = (item) => {
     const style = getNotificationStyle(item.pesan);
     const Icon = style.icon;
-
     const isRead = item.status === 'dibaca';
 
     return (
@@ -123,17 +133,15 @@ export default function NotificationModal({
             {formatDate(item.tanggal)}
           </p>
 
-          {!isRead && (
+          {!isRead ? (
             <button
               type="button"
               onClick={() => onMarkRead?.(item.id_notification)}
-              className="text-xs font-semibold text-green-700 mt-3 hover:text-green-900"
+              className="text-xs font-semibold text-green-700 mt-3"
             >
               Tandai sudah dibaca
             </button>
-          )}
-
-          {isRead && (
+          ) : (
             <span className="text-xs text-gray-400 mt-3 inline-block">
               Sudah dibaca
             </span>
@@ -181,24 +189,138 @@ export default function NotificationModal({
         </button>
       </div>
 
-      {/* STATUS PENGINGAT */}
+      {/* PENGATURAN PUSH */}
+      <section className="bg-white border border-gray-100 rounded-2xl p-4 mb-6 shadow-sm">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="w-11 h-11 rounded-xl bg-green-100 flex items-center justify-center">
+            <Smartphone size={22} className="text-green-700" />
+          </div>
+
+          <div className="flex-1">
+            <h2 className="font-bold text-gray-900 text-sm">
+              Notifikasi Perangkat
+            </h2>
+
+            <p className="text-xs text-gray-500 mt-1">
+              Pengingat langsung ke perangkatmu.
+            </p>
+          </div>
+        </div>
+
+        {!pushSupported ? (
+          <div className="bg-yellow-50 text-yellow-800 rounded-xl p-3 text-xs">
+            Browser ini belum mendukung Push Notification
+            atau Service Worker.
+          </div>
+        ) : pushPermission === 'denied' ? (
+          <div className="bg-yellow-50 text-yellow-800 rounded-xl p-3 text-xs leading-relaxed">
+            Izin notifikasi diblokir oleh browser. Silakan
+            buka pengaturan situs di browser dan izinkan
+            notifikasi untuk MyPantryQu.
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between py-3 border-t border-gray-100">
+              <div className="flex items-center gap-2">
+                {pushSubscribed ? (
+                  <ShieldCheck size={17} className="text-green-600" />
+                ) : (
+                  <BellOff size={17} className="text-gray-400" />
+                )}
+
+                <span className="text-sm text-gray-700">
+                  Status perangkat
+                </span>
+              </div>
+
+              <span
+                className={`text-xs font-bold ${
+                  pushSubscribed
+                    ? 'text-green-700'
+                    : 'text-gray-500'
+                }`}
+              >
+                {pushSubscribed ? 'Aktif' : 'Belum aktif'}
+              </span>
+            </div>
+
+            {!pushSubscribed ? (
+              <button
+                type="button"
+                onClick={onEnablePush}
+                disabled={pushLoading}
+                className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl py-3 flex items-center justify-center gap-2 text-sm font-bold"
+              >
+                {pushLoading ? (
+                  <RefreshCw size={17} className="animate-spin" />
+                ) : (
+                  <BellRing size={17} />
+                )}
+
+                {pushLoading
+                  ? 'Mengaktifkan...'
+                  : 'Aktifkan Notifikasi'}
+              </button>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onTestPush}
+                  disabled={pushLoading}
+                  className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl py-3 flex items-center justify-center gap-2 text-sm font-bold"
+                >
+                  {pushLoading ? (
+                    <RefreshCw size={17} className="animate-spin" />
+                  ) : (
+                    <Send size={17} />
+                  )}
+
+                  Kirim Notifikasi Percobaan
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onDisablePush}
+                  disabled={pushLoading}
+                  className="w-full bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-700 rounded-xl py-3 flex items-center justify-center gap-2 text-sm font-semibold"
+                >
+                  <BellOff size={17} />
+                  Nonaktifkan Perangkat
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {pushError && (
+          <div className="bg-red-50 text-red-700 rounded-xl p-3 mt-3 text-xs leading-relaxed">
+            {pushError}
+          </div>
+        )}
+
+        <p className="text-[11px] text-gray-400 mt-3 leading-relaxed">
+          Push notification membutuhkan izin browser dan
+          koneksi internet. Pengingat otomatis akan aktif
+          setelah sistem penjadwalan backend dihubungkan.
+        </p>
+      </section>
+
+      {/* STATUS PREFERENSI */}
       {!notifEnabled && (
         <div className="bg-yellow-100 text-yellow-800 p-4 rounded-2xl text-xs leading-relaxed mb-5">
           Pengingat kedaluwarsa sedang dinonaktifkan.
-          Riwayat notifikasi yang sudah tersimpan tetap dapat dilihat.
+          Riwayat notifikasi tetap dapat dilihat.
         </div>
       )}
 
-      {/* ERROR */}
+      {/* ERROR RIWAYAT */}
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-2xl mb-5">
           <p className="text-sm font-semibold">
             Gagal memuat notifikasi
           </p>
 
-          <p className="text-xs mt-1">
-            {error}
-          </p>
+          <p className="text-xs mt-1">{error}</p>
 
           <button
             onClick={onRefresh}
@@ -209,7 +331,7 @@ export default function NotificationModal({
         </div>
       )}
 
-      {/* TOMBOL BACA SEMUA */}
+      {/* BACA SEMUA */}
       {unreadCount > 0 && (
         <div className="flex justify-end mb-5">
           <button
@@ -237,9 +359,9 @@ export default function NotificationModal({
         </div>
       )}
 
-      {/* EMPTY STATE */}
+      {/* KOSONG */}
       {!loading && notifications.length === 0 && !error && (
-        <div className="py-20 text-center">
+        <div className="py-16 text-center">
           <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
             <Inbox size={30} className="text-green-600" />
           </div>
@@ -249,13 +371,13 @@ export default function NotificationModal({
           </h2>
 
           <p className="text-xs text-gray-500 mt-2 leading-relaxed">
-            Kami akan menampilkan pengingat ketika bahan makanan
-            kamu mendekati tanggal kedaluwarsa.
+            Kami akan menampilkan pengingat ketika bahan
+            makanan mendekati tanggal kedaluwarsa.
           </p>
         </div>
       )}
 
-      {/* NOTIFIKASI HARI INI */}
+      {/* HARI INI */}
       {todayNotifications.length > 0 && (
         <>
           <h2 className="text-sm font-bold text-gray-900 mb-3">
@@ -268,7 +390,7 @@ export default function NotificationModal({
         </>
       )}
 
-      {/* NOTIFIKASI SEBELUMNYA */}
+      {/* SEBELUMNYA */}
       {olderNotifications.length > 0 && (
         <>
           <h2 className="text-sm font-bold text-gray-900 mb-3">
@@ -281,13 +403,11 @@ export default function NotificationModal({
         </>
       )}
 
-      {/* FOOTER */}
       <div className="text-center py-5">
         <p className="text-xs text-gray-400">
           Riwayat notifikasi MyPantryQu
         </p>
       </div>
-
     </div>
   );
 }

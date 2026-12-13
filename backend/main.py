@@ -1,5 +1,9 @@
+import json
+
 from datetime import date
 from typing import Optional
+from pydantic import BaseModel
+from push_service import send_push_notification, VAPID_PUBLIC_KEY
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -54,6 +58,11 @@ class WasteGuideCreate(BaseModel):
     jenis_sampah: str
     intruksi: str
 
+class PushSubscriptionRequest(BaseModel):
+    subscription: dict
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str
 
 def _extract_user_id(current_user) -> str:
     if isinstance(current_user, dict):
@@ -1046,4 +1055,184 @@ def baca_semua_notifikasi(
 
     return {
         "message": "Semua notifikasi berhasil dibaca."
+    }
+
+
+# ==========================================
+# WEB PUSH NOTIFICATION - MYPANTRYQU
+# ==========================================
+
+@app.get("/push/public-key")
+def get_push_public_key():
+    if not VAPID_PUBLIC_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="VAPID Public Key belum dikonfigurasi."
+        )
+
+    return {
+        "publicKey": VAPID_PUBLIC_KEY
+    }
+
+
+@app.post("/push/subscribe")
+def subscribe_push(
+    payload: PushSubscriptionRequest,
+    current_user=Depends(get_current_user),
+):
+    subscription = payload.subscription
+
+    endpoint = subscription.get("endpoint")
+    keys = subscription.get("keys", {})
+
+    if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
+        raise HTTPException(
+            status_code=400,
+            detail="Data push subscription tidak lengkap."
+        )
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO public.push_subscriptions
+                    (
+                        id_user,
+                        endpoint,
+                        subscription,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES
+                    (
+                        CAST(:uid AS uuid),
+                        :endpoint,
+                        CAST(:subscription AS jsonb),
+                        NOW(),
+                        NOW()
+                    )
+                    ON CONFLICT (endpoint)
+                    DO UPDATE SET
+                        id_user = EXCLUDED.id_user,
+                        subscription = EXCLUDED.subscription,
+                        updated_at = NOW()
+                """),
+                {
+                    "uid": str(current_user.id_user),
+                    "endpoint": endpoint,
+                    "subscription": json.dumps(subscription),
+                },
+            )
+
+        return {
+            "success": True,
+            "message": "Perangkat berhasil didaftarkan untuk push notification."
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal menyimpan push subscription."
+        ) from error
+
+
+@app.delete("/push/unsubscribe")
+def unsubscribe_push(
+    payload: PushUnsubscribeRequest,
+    current_user=Depends(get_current_user),
+):
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                DELETE FROM public.push_subscriptions
+                WHERE endpoint = :endpoint
+                  AND id_user = CAST(:uid AS uuid)
+                RETURNING id
+            """),
+            {
+                "endpoint": payload.endpoint,
+                "uid": str(current_user.id_user),
+            },
+        ).first()
+
+    if not result:
+        raise HTTPException(
+            status_code=404,
+            detail="Subscription perangkat tidak ditemukan."
+        )
+
+    return {
+        "success": True,
+        "message": "Push notification berhasil dinonaktifkan."
+    }
+
+
+@app.post("/push/test")
+def test_push_notification(
+    current_user=Depends(get_current_user),
+):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT id, endpoint, subscription
+                FROM public.push_subscriptions
+                WHERE id_user = CAST(:uid AS uuid)
+            """),
+            {
+                "uid": str(current_user.id_user)
+            },
+        ).mappings().all()
+
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail="Belum ada perangkat yang terdaftar."
+        )
+
+    success_count = 0
+    failed_count = 0
+    expired_endpoints = []
+
+    for row in rows:
+        result = send_push_notification(
+            subscription=row["subscription"],
+            title="MyPantryQu berhasil terhubung! 🎉",
+            body="Push notification MyPantryQu sudah berhasil diuji.",
+            url="/",
+            tag="mypantryqu-test",
+        )
+
+        if result["success"]:
+            success_count += 1
+        else:
+            failed_count += 1
+
+            if result.get("expired"):
+                expired_endpoints.append(row["endpoint"])
+
+    # Bersihkan subscription perangkat yang sudah tidak aktif
+    if expired_endpoints:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    DELETE FROM public.push_subscriptions
+                    WHERE id_user = CAST(:uid AS uuid)
+                      AND endpoint = ANY(:endpoints)
+                """),
+                {
+                    "uid": str(current_user.id_user),
+                    "endpoints": expired_endpoints,
+                },
+            )
+
+    return {
+        "success": success_count > 0,
+        "total_perangkat": len(rows),
+        "berhasil": success_count,
+        "gagal": failed_count,
+        "message": (
+            "Push notification berhasil dikirim."
+            if success_count > 0
+            else "Push notification gagal dikirim ke seluruh perangkat."
+        ),
     }
