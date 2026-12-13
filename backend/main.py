@@ -1173,6 +1173,7 @@ def unsubscribe_push(
     }
 
 
+
 @app.post("/push/test")
 def test_push_notification(
     current_user=Depends(get_current_user),
@@ -1198,8 +1199,9 @@ def test_push_notification(
     success_count = 0
     failed_count = 0
     expired_endpoints = []
+    device_results = []
 
-    for row in rows:
+    for index, row in enumerate(rows, start=1):
         result = send_push_notification(
             subscription=row["subscription"],
             title="MyPantryQu berhasil terhubung! 🎉",
@@ -1208,15 +1210,41 @@ def test_push_notification(
             tag="mypantryqu-test",
         )
 
-        if result["success"]:
+        if result.get("success"):
             success_count += 1
+
+            device_results.append({
+                "perangkat": index,
+                "success": True,
+                "status_code": result.get("status_code"),
+                "message": "Notifikasi berhasil dikirim."
+            })
+
         else:
             failed_count += 1
 
             if result.get("expired"):
                 expired_endpoints.append(row["endpoint"])
 
-    # Bersihkan subscription perangkat yang sudah tidak aktif
+            error_message = str(
+                result.get("error", "Penyebab kegagalan tidak diketahui.")
+            )
+
+            # Jangan tampilkan URL subscription ke pengguna.
+            error_message = error_message.replace(
+                row["endpoint"],
+                "[endpoint disembunyikan]"
+            )
+
+            device_results.append({
+                "perangkat": index,
+                "success": False,
+                "status_code": result.get("status_code"),
+                "expired": result.get("expired", False),
+                "error": error_message
+            })
+
+    # Hapus hanya subscription yang sudah kedaluwarsa
     if expired_endpoints:
         with engine.begin() as conn:
             conn.execute(
@@ -1236,6 +1264,7 @@ def test_push_notification(
         "total_perangkat": len(rows),
         "berhasil": success_count,
         "gagal": failed_count,
+        "detail_perangkat": device_results,
         "message": (
             "Push notification berhasil dikirim."
             if success_count > 0
