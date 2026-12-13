@@ -1,210 +1,172 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 
-const INITIAL_NOTIFICATIONS = [
-  {
-    id: "notif-1",
-    title: "Pengingat Bahan Hampir Kedaluwarsa",
-    message: "Cek bahan makanan yang mendekati masa simpan agar bisa segera diolah.",
-    time: "Hari ini",
-    read: false,
-  },
-  {
-    id: "notif-2",
-    title: "Tips Pemilahan Sampah",
-    message: "Pisahkan sisa bahan organik dan kemasan plastik sebelum dibuang.",
-    time: "Kemarin",
-    read: true,
-  },
-];
-
-export default function NotificationModal({ isOpen, onClose }) {
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+export default function NotificationModal({
+  isOpen,
+  onClose,
+  items = [],
+  notifEnabled = false,
+}) {
+  const [readIds, setReadIds] = useState([]);
 
   useEffect(() => {
     if (!isOpen) return;
-    setLoading(true);
-    setError(null);
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 150);
 
     const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
+      if (e.key === 'Escape') {
         onClose?.();
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
+  const todayNotifs = items.filter((i) => i.sisaHari <= 1);
+  const yesterdayNotifs = items.filter((i) => i.sisaHari === 2);
+  const allActiveNotifs = [...todayNotifs, ...yesterdayNotifs];
+
   const markAsRead = (id) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, read: true } : item))
-    );
+    setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   };
 
   const markAllAsRead = () => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    setReadIds(allActiveNotifs.map((i) => i.id));
   };
 
-  const unreadCount = notifications.filter((item) => !item.read).length;
+  const unreadCount = allActiveNotifs.filter((i) => !readIds.includes(i.id)).length;
 
   return (
     <div
       onClick={() => onClose?.()}
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "rgba(0, 0, 0, 0.55)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-        zIndex: 1000,
-      }}
+      className="fixed inset-0 bg-[#F8F9F8] z-50 overflow-y-auto max-w-md mx-auto px-5 py-6 animate-sheet-up"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          backgroundColor: "#ffffff",
-          color: "#111827",
-          borderRadius: "10px",
-          width: "100%",
-          maxWidth: "560px",
-          maxHeight: "85vh",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          boxShadow: "0 10px 30px rgba(0, 0, 0, 0.25)",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "14px 18px",
-            borderBottom: "1px solid #e5e7eb",
-            gap: "8px",
-          }}
-        >
-          <h2 style={{ margin: 0, fontSize: "18px" }}>
-            Riwayat Notifikasi ({unreadCount} belum dibaca)
-          </h2>
-          <div style={{ display: "flex", gap: "8px" }}>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={markAllAsRead}
-                style={{
-                  padding: "6px 10px",
-                  borderRadius: "6px",
-                  border: "1px solid #d1d5db",
-                  backgroundColor: "#f3f4f6",
-                  color: "#111827",
-                  cursor: "pointer",
-                  fontSize: "13px",
-                }}
-              >
-                Tandai Semua Dibaca
-              </button>
-            )}
+      <div onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => onClose?.()}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "6px",
-                border: "1px solid #d1d5db",
-                backgroundColor: "#f9fafb",
-                color: "#111827",
-                cursor: "pointer",
-                fontWeight: 600,
-              }}
+              onClick={onClose}
+              className="p-2 -ml-2 rounded-full hover:bg-gray-200 text-gray-800"
             >
-              Tutup (×)
+              <ArrowLeft size={22} />
             </button>
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900">Notifikasi</h1>
+              <p className="text-xs text-gray-500">{unreadCount} belum dibaca</p>
+            </div>
           </div>
+
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={markAllAsRead}
+              className="text-xs font-semibold px-3 py-1.5 rounded-full bg-white border border-gray-200 text-gray-800 hover:bg-gray-100"
+            >
+              Tandai semua dibaca
+            </button>
+          )}
         </div>
 
-        <div
-          style={{
-            padding: "16px 18px",
-            overflowY: "auto",
-            flex: 1,
-          }}
-        >
-          {loading && <p>Memuat riwayat notifikasi...</p>}
-          {error && <p style={{ color: "#b91c1c" }}>Error: {error}</p>}
+        {!notifEnabled && (
+          <div className="bg-[#F9EBC3] text-[#7D5611] p-4 rounded-2xl text-xs leading-relaxed mb-6 font-medium">
+            ! Izin notifikasi nonaktif. Indikator warna tetap diperbarui, tapi peringatan tidak
+            terkirim ke perangkat.
+          </div>
+        )}
 
-          {!loading && !error && notifications.length === 0 && (
-            <p>Belum ada riwayat notifikasi.</p>
-          )}
-
-          {!loading && !error && notifications.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {notifications.map((item) => (
+        <h2 className="text-sm font-bold text-gray-900 mb-3">Hari ini</h2>
+        <div className="space-y-3 mb-6">
+          {todayNotifs.length === 0 ? (
+            <p className="text-xs text-gray-500">Tidak ada notifikasi hari ini.</p>
+          ) : (
+            todayNotifs.map((item) => {
+              const isRed = item.sisaHari < 1;
+              const isRead = readIds.includes(item.id);
+              return (
                 <div
                   key={item.id}
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: "8px",
-                    border: "1px solid #e5e7eb",
-                    backgroundColor: item.read ? "#f9fafb" : "#fffbeb",
-                  }}
+                  className={`p-3.5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3 ${
+                    isRead ? 'bg-gray-50 opacity-80' : 'bg-white'
+                  }`}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    <strong>{item.title}</strong>
-                    <span style={{ fontSize: "12px", color: "#6b7280" }}>
-                      {item.time}
-                    </span>
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-[#E9F2E8] shrink-0" />
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900">
+                        {isRed
+                          ? `${item.nama} kedaluwarsa`
+                          : `${item.nama} ${item.sisaHari} hari lagi`}
+                      </h3>
+                      <p className="text-xs text-gray-500 mt-0.5">{item.lokasi} · 07.00</p>
+                      {!isRead && (
+                        <button
+                          type="button"
+                          onClick={() => markAsRead(item.id)}
+                          className="mt-1.5 text-[11px] font-semibold text-emerald-700 hover:underline"
+                        >
+                          Tandai sudah dibaca
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p style={{ margin: "0 0 8px 0", color: "#374151" }}>
-                    {item.message}
-                  </p>
-                  {!item.read ? (
-                    <button
-                      type="button"
-                      onClick={() => markAsRead(item.id)}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: "6px",
-                        border: "none",
-                        backgroundColor: "#16a34a",
-                        color: "#ffffff",
-                        cursor: "pointer",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      Tandai Sudah Dibaca
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: "12px", color: "#15803d" }}>
-                      Sudah dibaca
-                    </span>
-                  )}
+                  <span
+                    className={`text-[11px] font-semibold px-3 py-1 rounded-full shrink-0 ${
+                      isRed
+                        ? 'bg-[#FADBD8] text-[#A93226]'
+                        : 'bg-[#F9EBC3] text-[#9A6B16]'
+                    }`}
+                  >
+                    {isRed ? '× Merah' : '! Kuning'}
+                  </span>
                 </div>
-              ))}
-            </div>
+              );
+            })
           )}
         </div>
+
+        {yesterdayNotifs.length > 0 && (
+          <>
+            <h2 className="text-sm font-bold text-gray-900 mb-3">Kemarin</h2>
+            <div className="space-y-3">
+              {yesterdayNotifs.map((item) => {
+                const isRead = readIds.includes(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3.5 rounded-2xl shadow-[0_2px_8px_rgba(0,0,0,0.03)] flex items-center justify-between gap-3 ${
+                      isRead ? 'bg-gray-50 opacity-80' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#E9F2E8] shrink-0" />
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-900">
+                          {item.nama} {item.sisaHari} hari lagi
+                        </h3>
+                        <p className="text-xs text-gray-500 mt-0.5">{item.lokasi} · 07.00</p>
+                        {!isRead && (
+                          <button
+                            type="button"
+                            onClick={() => markAsRead(item.id)}
+                            className="mt-1.5 text-[11px] font-semibold text-emerald-700 hover:underline"
+                          >
+                            Tandai sudah dibaca
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <span className="bg-[#F9EBC3] text-[#9A6B16] text-[11px] font-semibold px-3 py-1 rounded-full shrink-0">
+                      ! Kuning
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
