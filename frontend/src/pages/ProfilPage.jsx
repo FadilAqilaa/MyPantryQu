@@ -649,10 +649,6 @@ export default function ProfilPage({
 import React, { useState, useEffect } from 'react';
 import { ChevronRight, LogOut, Shield, Check, X } from 'lucide-react';
 
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  'https://mypantryqu-api.onrender.com';
-
 export default function ProfilPage({
   user,
   onUpdateUser,
