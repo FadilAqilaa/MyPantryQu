@@ -1,180 +1,137 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect } from 'react';
+import { X, Trash2 } from 'lucide-react';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+const DEFAULT_GUIDES = [
+  {
+    id_waste_guide: 'default-1',
+    jenis_sampah: 'Sisa Sayuran',
+    intruksi: 'Pisahkan dari sampah kering dan olah menjadi kompos atau pakan organik.',
+  },
+  {
+    id_waste_guide: 'default-2',
+    jenis_sampah: 'Sayuran & Buah',
+    intruksi:
+      'Pisahkan sisa sayuran atau buah busuk (Zona Merah) dari sampah plastik/kemasan. Jika tidak berbau menyengat berlebihan dan bebas hama, cacah kecil lalu masukkan ke komposter atau biopori agar terurai menjadi kompos; bila sudah berlendir/berjamur berat, bungkus rapat di wadah organik terpisah agar tidak mengundang lalat dan bau.',
+  },
+  {
+    id_waste_guide: 'default-3',
+    jenis_sampah: 'Daging & Ikan',
+    intruksi:
+      'Jangan langsung membuang daging atau ikan busuk (Zona Merah) ke komposter terbuka karena memicu bau tajam dan bakteri patogen. Bungkus rapat dengan kertas/kantong kedap atau bekukan terlebih dahulu sebelum dibuang ke tempat sampah residu/organik terkelola sesuai aturan daerah agar tidak mencemari lingkungan sekitar.',
+  },
+];
 
 export default function TrashGuideModal({
-  isOpen = true,
   item,
   onConfirm,
   onCancel,
-  onClose,
+  guides = [],
 }) {
-  const [guides, setGuides] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const handleClose = useCallback(() => {
-    if (typeof onClose === 'function') {
-      onClose();
-    }
-    if (typeof onCancel === 'function') {
-      onCancel();
-    }
-  }, [onClose, onCancel]);
-
-  const fetchWasteGuides = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`${API_URL}/waste-guides`);
-      if (!res.ok) {
-        throw new Error(`Gagal memuat panduan sampah (HTTP ${res.status})`);
-      }
-      const result = await res.json();
-      setGuides(Array.isArray(result.data) ? result.data : []);
-    } catch (err) {
-      setError(err.message || 'Gagal memuat panduan dari server, menampilkan panduan standar.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    if (!isOpen) return;
-    fetchWasteGuides();
-  }, [isOpen, fetchWasteGuides]);
-
-  useEffect(() => {
-    if (!isOpen) return;
+    if (!item) return;
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        handleClose();
+        onCancel?.();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleClose]);
+  }, [item, onCancel]);
 
-  if (!isOpen) return null;
+  // Wajib ada: jangan tampilkan modal jika tidak ada item yang dipilih untuk dibuang
+  if (!item) return null;
 
-  const targetName = (item?.nama || 'bahan makanan').toLowerCase();
-  const organikGuide = guides.find(
-    (g) =>
-      (g.jenis_sampah || '').toLowerCase().includes('organik') &&
-      !(g.jenis_sampah || '').toLowerCase().includes('anorganik')
-  );
-  const anorganikGuide = guides.find((g) =>
-    (g.jenis_sampah || '').toLowerCase().includes('anorganik')
-  );
-  const extraGuides = guides.filter(
-    (g) => g !== organikGuide && g !== anorganikGuide
-  );
+  const listGuides = guides.length > 0 ? guides : DEFAULT_GUIDES;
 
   return (
     <div
-      onClick={handleClose}
-      className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto"
+      onClick={() => onCancel?.()}
+      className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full rounded-t-3xl p-6 shadow-2xl animate-sheet-up max-h-[85vh] overflow-y-auto"
+        className="w-full max-w-md bg-white rounded-t-3xl px-5 pt-6 pb-8 max-h-[85vh] overflow-y-auto animate-sheet-up shadow-xl"
       >
-        <h2 className="text-xl font-bold text-gray-900">
-          {item ? `Buang ${targetName}?` : 'Panduan Pemilahan Sampah'}
-        </h2>
-        <div className="flex items-center gap-2 mt-1 mb-4">
-          <span className="text-xs text-gray-500">
-            {item
-              ? `${item.nama} · ${item.jumlah} ·`
-              : 'Panduan memilah sisa bahan dapur dengan aman'}
-          </span>
-          {item && (
-            <span className="bg-[#FADBD8] text-[#A93226] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
-              {item.sisaHari < 1 ? '× Kedaluwarsa' : 'Sisa stok'}
-            </span>
-          )}
-        </div>
-
-        {loading && (
-          <p className="text-xs text-[#2D7A53] font-medium mb-3">
-            Memuat panduan pemilahan sampah...
-          </p>
-        )}
-
-        {error && (
-          <div className="mb-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-center justify-between gap-2">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={fetchWasteGuides}
-              className="font-bold text-[#2D7A53] underline shrink-0"
-            >
-              Coba Lagi
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3 mb-4">
-          <div className="bg-[#E5F2EB] p-3.5 rounded-2xl">
-            <h3 className="text-xs font-bold text-[#2D7A53] mb-1">Organik</h3>
-            <p className="text-[11px] text-gray-700 leading-relaxed">
-              {organikGuide?.intruksi ||
-                organikGuide?.instruksi ||
-                `Sisa ${targetName} masuk tempat sampah hijau atau kompos.`}
+        {/* Header & Tombol Close */}
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-xl font-bold text-gray-900">
+              Panduan Pemilahan Sampah
+            </h2>
+            <p className="text-xs text-gray-500 mt-1">
+              Panduan memilah sisa <span className="font-semibold text-gray-700">{item.nama}</span> dengan aman
             </p>
           </div>
 
-          <div className="bg-[#E6EFF8] p-3.5 rounded-2xl">
-            <h3 className="text-xs font-bold text-[#285A8C] mb-1">Anorganik</h3>
-            <p className="text-[11px] text-gray-700 leading-relaxed">
-              {anorganikGuide?.intruksi ||
-                anorganikGuide?.instruksi ||
-                'Plastik pembungkus dibilas lalu ke tempat sampah kuning.'}
-            </p>
-          </div>
-        </div>
-
-        {extraGuides.length > 0 && (
-          <div className="space-y-2 mb-4">
-            {extraGuides.map((g, idx) => (
-              <div
-                key={g.id_waste_guide ?? g.id ?? idx}
-                className="bg-gray-50 border border-gray-200 p-3 rounded-2xl"
-              >
-                <h4 className="text-xs font-bold text-gray-800 mb-0.5">
-                  {g.jenis_sampah}
-                </h4>
-                <p className="text-[11px] text-gray-600 leading-relaxed">
-                  {g.intruksi || g.instruksi}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <p className="text-[11px] text-gray-500 leading-relaxed mb-5">
-          Tidak apa-apa, ini hal yang wajar. Memilah dengan benar tetap membantu lingkungan.
-        </p>
-
-        {item && typeof onConfirm === 'function' && (
           <button
             type="button"
-            onClick={() => onConfirm(item)}
-            className="w-full bg-[#2D7A53] hover:bg-[#246343] text-white font-semibold py-3.5 rounded-xl text-sm transition-colors shadow-sm"
+            onClick={() => onCancel?.()}
+            aria-label="Tutup panduan"
+            className="p-2 -mr-2 -mt-1 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 shrink-0"
           >
-            Konfirmasi Buang
+            <X size={20} />
           </button>
-        )}
+        </div>
 
-        <button
-          type="button"
-          onClick={handleClose}
-          className="w-full text-[#2D7A53] font-semibold py-3 text-sm mt-1 hover:underline"
-        >
-          {item ? 'Batal' : 'Tutup'}
-        </button>
+        {/* Ringkasan Kategori */}
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <div className="bg-[#EAF4EA] p-4 rounded-2xl">
+            <h3 className="text-sm font-bold text-[#2D6A3E] mb-1">
+              Organik
+            </h3>
+            <p className="text-xs text-[#3A5A40] leading-relaxed">
+              Pisahkan sisa makanan dan masukkan ke tempat kompos.
+            </p>
+          </div>
+
+          <div className="bg-[#EDF2FA] p-4 rounded-2xl">
+            <h3 className="text-sm font-bold text-[#2B4C7E] mb-1">
+              Anorganik
+            </h3>
+            <p className="text-xs text-[#3D5A80] leading-relaxed">
+              Plastik pembungkus dibilas lalu ke tempat sampah kuning.
+            </p>
+          </div>
+        </div>
+
+        {/* Daftar Panduan Detail */}
+        <div className="space-y-3">
+          {listGuides.map((guide, idx) => (
+            <div
+              key={guide.id_waste_guide || idx}
+              className="bg-[#F8F9F8] border border-gray-100 p-4 rounded-2xl"
+            >
+              <h3 className="text-sm font-bold text-gray-900 mb-1.5">
+                {guide.jenis_sampah}
+              </h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                {guide.intruksi || guide.instruksi}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* Tombol Aksi Batal & Konfirmasi Buang */}
+        <div className="flex gap-3 mt-5">
+          <button
+            type="button"
+            onClick={() => onCancel?.()}
+            className="flex-1 py-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-semibold text-gray-800"
+          >
+            Batal
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onConfirm?.(item)}
+            className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-sm font-semibold text-white flex items-center justify-center gap-2"
+          >
+            <Trash2 size={16} />
+            Buang Bahan
+          </button>
+        </div>
       </div>
     </div>
   );
