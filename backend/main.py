@@ -1343,7 +1343,7 @@ def test_push_notification(
         else:
             failed_count += 1
 
-            if result.get("expired"):
+            if result.get("expired") or result.get("status_code") in (401, 403, 404, 410):
                 expired_endpoints.append(row["endpoint"])
 
             error_message = str(
