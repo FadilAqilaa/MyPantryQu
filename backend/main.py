@@ -1,12 +1,24 @@
+import os
 import json
+<<<<<<< HEAD
 from datetime import date, timedelta
+=======
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+>>>>>>> ffcd160 (Add daily expiration reminder cron endpoint)
 from typing import Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+<<<<<<< HEAD
+=======
+
+from push_service import send_push_notification, get_vapid_config
+from models import Admin, Notification, FoodItem
+>>>>>>> ffcd160 (Add daily expiration reminder cron endpoint)
 
 from push_service import send_push_notification, get_vapid_config
 from models import Admin, Notification, FoodItem
@@ -1315,6 +1327,165 @@ def test_push_notification(
             status_code=404,
             detail="Belum ada perangkat yang terdaftar."
         )
+# ==========================================
+# CRON JOB: PENGINGAT KEDALUWARSA HARIAN
+# ==========================================
+
+@app.api_route("/cron/daily-reminders", methods=["GET", "POST"])
+def send_daily_reminders(
+    x_cron_secret: Optional[str] = Header(default=None),
+    secret: Optional[str] = Query(default=None),
+):
+    expected_secret = os.getenv("CRON_SECRET", "").strip()
+    provided_secret = (x_cron_secret or secret or "").strip()
+
+    if not expected_secret or provided_secret != expected_secret:
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: CRON_SECRET tidak valid.",
+        )
+
+    # Gunakan zona waktu WIB agar tanggal akurat meski server Render memakai UTC
+    hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+
+    with engine.connect() as conn:
+        # Ambil semua bahan yang akan kedaluwarsa (1-3 hari) atau sudah kedaluwarsa
+        # hanya untuk user yang mengaktifkan pengingat
+        food_rows = conn.execute(
+            text("""
+                SELECT
+                    f.id_food_item,
+                    f.nama,
+                    f.tanggal_kadaluwarsa,
+                    f.id_user
+                FROM public.food_items f
+                JOIN public.users u ON u.id_user = f.id_user
+                WHERE COALESCE(u.notif_kedaluwarsa, TRUE) = TRUE
+                  AND f.tanggal_kadaluwarsa IS NOT NULL
+                  AND f.tanggal_kadaluwarsa <= :batas_kuning
+                ORDER BY f.tanggal_kadaluwarsa ASC
+            """),
+            {"batas_kuning": hari_ini + timedelta(days=3)},
+        ).mappings().all()
+
+    if not food_rows:
+        return {
+            "success": True,
+            "tanggal_wib": str(hari_ini),
+            "message": "Tidak ada bahan mendekati kedaluwarsa hari ini.",
+            "notifikasi_baru": 0,
+            "push_terkirim": 0,
+        }
+
+    # Kelompokkan pesan berdasarkan id_user
+    user_alerts = {}
+    for row in food_rows:
+        uid = str(row["id_user"])
+        sisa_hari = (row["tanggal_kadaluwarsa"] - hari_ini).days
+
+        if 1 <= sisa_hari <= 3:
+            pesan = (
+                f"Bahan {row['nama']} akan kedaluwarsa "
+                f"pada {row['tanggal_kadaluwarsa']} ({sisa_hari} hari lagi)."
+            )
+        else:
+            pesan = (
+                f"Bahan {row['nama']} sudah kedaluwarsa "
+                f"pada {row['tanggal_kadaluwarsa']}."
+            )
+
+        user_alerts.setdefault(uid, []).append(pesan)
+
+    new_inapp_count = 0
+    push_sent_count = 0
+    expired_endpoints = []
+
+    with engine.begin() as conn:
+        for uid, pesan_list in user_alerts.items():
+            pesan_baru_user = []
+
+            for pesan in pesan_list:
+                # Cek agar tidak mengirim notifikasi ganda di hari yang sama
+                already_sent = conn.execute(
+                    text("""
+                        SELECT 1
+                        FROM public.notifications
+                        WHERE id_user = CAST(:uid AS uuid)
+                          AND pesan = :pesan
+                          AND tanggal = :tanggal
+                        LIMIT 1
+                    """),
+                    {
+                        "uid": uid,
+                        "pesan": pesan,
+                        "tanggal": hari_ini,
+                    },
+                ).first()
+
+                if not already_sent:
+                    conn.execute(
+                        text("""
+                            INSERT INTO public.notifications (pesan, tanggal, status, id_user)
+                            VALUES (:pesan, :tanggal, 'belum_dibaca', CAST(:uid AS uuid))
+                        """),
+                        {
+                            "pesan": pesan,
+                            "tanggal": hari_ini,
+                            "uid": uid,
+                        },
+                    )
+                    new_inapp_count += 1
+                    pesan_baru_user.append(pesan)
+
+            # Jika ada peringatan baru hari ini, kirimkan Web Push ke semua perangkat user
+            if pesan_baru_user:
+                subs = conn.execute(
+                    text("""
+                        SELECT endpoint, subscription
+                        FROM public.push_subscriptions
+                        WHERE id_user = CAST(:uid AS uuid)
+                    """),
+                    {"uid": uid},
+                ).mappings().all()
+
+                if subs:
+                    if len(pesan_baru_user) == 1:
+                        push_title = "Pengingat Dapur MyPantryQu ⏰"
+                        push_body = pesan_baru_user[0]
+                    else:
+                        push_title = f"{len(pesan_baru_user)} Bahan Perlu Diperhatikan! ⏰"
+                        push_body = f"{pesan_baru_user[0]} (+{len(pesan_baru_user) - 1} bahan lainnya)"
+
+                    for sub in subs:
+                        res = send_push_notification(
+                            subscription=sub["subscription"],
+                            title=push_title,
+                            body=push_body,
+                            url="/",
+                            tag=f"daily-reminder-{hari_ini}",
+                        )
+                        if res.get("success"):
+                            push_sent_count += 1
+                        elif res.get("expired"):
+                            expired_endpoints.append(sub["endpoint"])
+
+        # Bersihkan subscription perangkat yang sudah tidak aktif
+        if expired_endpoints:
+            conn.execute(
+                text("""
+                    DELETE FROM public.push_subscriptions
+                    WHERE endpoint = ANY(:endpoints)
+                """),
+                {"endpoints": list(set(expired_endpoints))},
+            )
+
+    return {
+        "success": True,
+        "tanggal_wib": str(hari_ini),
+        "notifikasi_baru": new_inapp_count,
+        "push_terkirim": push_sent_count,
+        "subscription_kedaluwarsa_dihapus": len(set(expired_endpoints)),
+    }
 
     success_count = 0
     failed_count = 0
