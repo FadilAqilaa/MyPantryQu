@@ -1,50 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { SESSION_STORAGE_KEY } from './LoginPage';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
-
-const DUMMY_RECIPES = [
-  {
-    id: 1,
-    nama: 'Telur Dadar Susu',
-    waktu: '10 menit',
-    tingkat: 'Mudah',
-    bahanUtama: ['telur', 'susu'],
-    bahanTambahan: ['garam'],
-    isFeatured: true,
-    langkah: [
-      'Kocok 2 butir telur bersama 3 sdm susu cair dan sejumput garam.',
-      'Panaskan teflon anti lengket dengan sedikit mentega atau minyak.',
-      'Tuang adonan telur, masak dengan api kecil hingga matang merata.',
-    ],
-  },
-  {
-    id: 2,
-    nama: 'Bubur Susu Telur',
-    waktu: '15 menit',
-    tingkat: 'Mudah',
-    bahanUtama: ['telur', 'susu'],
-    bahanTambahan: [],
-    isFeatured: false,
-    langkah: [
-      'Campurkan susu cair dan kuning telur dalam panci kecil, aduk rata sebelum menyalakan api.',
-      'Masak dengan api sangat kecil sambil terus diaduk hingga mengental.',
-    ],
-  },
-  {
-    id: 3,
-    nama: 'Omelet Bayam Keju',
-    waktu: '15 menit',
-    tingkat: 'Mudah',
-    bahanUtama: ['telur', 'bayam'],
-    bahanTambahan: ['keju', 'garam'],
-    isFeatured: false,
-    langkah: [
-      'Iris tipis daun bayam yang sudah dicuci bersih.',
-      'Kocok telur, masukkan bayam dan parutan keju, lalu goreng hingga kecokelatan.',
-    ],
-  },
-];
+const API_URL =
+  import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
 
 function normalizeServerRecipe(item, idx, isFeaturedFallback = false) {
   const rawBahan = Array.isArray(item.bahanUtama)
@@ -87,44 +46,71 @@ export default function ResepPage({
   const [selectedFilter, setSelectedFilter] = useState('Semua');
   const [activeRecipe, setActiveRecipe] = useState(null);
   const [fetchedRecipes, setFetchedRecipes] = useState([]);
+  const [recommendedKeys, setRecommendedKeys] = useState(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let active = true;
+
     const loadRecipes = async () => {
+      let token = null;
+      try {
+        const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+        const parsed = saved ? JSON.parse(saved) : null;
+        token = parsed?.access_token || null;
+      } catch {
+        token = null;
+      }
+
+      if (!token) return;
+
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+
       setLoading(true);
       setError(null);
+
       try {
-        const res = await fetch(`${API_URL}/recipes`);
+        const [res, recRes] = await Promise.all([
+          fetch(`${API_URL}/recipes`, { headers }),
+          fetch(`${API_URL}/rekomendasi-zona-kuning`, { headers }).catch(() => null),
+        ]);
+
         if (!res.ok) {
           throw new Error(`Gagal memuat resep (HTTP ${res.status})`);
         }
-        const json = await res.json().catch(() => ({}));
-        const allList = Array.isArray(json.data) ? json.data : Array.isArray(json) ? json : [];
 
-        let recIds = new Set();
-        try {
-          const recRes = await fetch(`${API_URL}/rekomendasi-zona-kuning`);
-          if (recRes.ok) {
-            const recJson = await recRes.json().catch(() => ({}));
-            const recList = Array.isArray(recJson.data)
-              ? recJson.data
-              : Array.isArray(recJson)
-              ? recJson
-              : [];
-            recIds = new Set(
-              recList.map((r) => r.id ?? r.id_recipe ?? r.id_resep ?? r.nama_resep)
-            );
-          }
-        } catch {
-          // Abaikan error endpoint rekomendasi opsional jika belum tersedia
+        const json = await res.json().catch(() => ({}));
+        const allList = Array.isArray(json.data)
+          ? json.data
+          : Array.isArray(json)
+          ? json
+          : [];
+
+        const recIds = new Set();
+        if (recRes && recRes.ok) {
+          const recJson = await recRes.json().catch(() => ({}));
+          const recList = Array.isArray(recJson.data)
+            ? recJson.data
+            : Array.isArray(recJson)
+            ? recJson
+            : [];
+          recList.forEach((r) => {
+            if (r.id_recipe) recIds.add(String(r.id_recipe));
+            if (r.nama_resep) recIds.add(r.nama_resep.toLowerCase());
+          });
         }
 
         if (active) {
+          setRecommendedKeys(recIds);
           const mapped = allList.map((item, idx) => {
-            const key = item.id ?? item.id_recipe ?? item.id_resep ?? item.nama_resep;
-            return normalizeServerRecipe(item, idx, recIds.has(key));
+            const isRec =
+              recIds.has(String(item.id_recipe)) ||
+              recIds.has((item.nama_resep || '').toLowerCase());
+            return normalizeServerRecipe(item, idx, isRec);
           });
           setFetchedRecipes(mapped);
         }
@@ -149,26 +135,31 @@ export default function ResepPage({
   const filterTags = ['Semua', ...yellowItems.map((i) => i.nama)];
   const inventoryNames = items.map((i) => (i.nama || '').toLowerCase());
 
-  const combinedServerRecipes = [
-    ...serverRecipes,
-    ...fetchedRecipes.filter(
-      (fr) => !serverRecipes.some((sr) => (sr.nama || '').toLowerCase() === (fr.nama || '').toLowerCase())
-    ),
-  ];
+  const mergedServerRecipes = (
+    fetchedRecipes.length > 0 ? fetchedRecipes : serverRecipes
+  ).map((sr) => ({
+    ...sr,
+    isFeatured:
+      sr.isFeatured ||
+      recommendedKeys.has(String(sr.id)) ||
+      recommendedKeys.has((sr.nama || '').toLowerCase()),
+  }));
 
   const allRecipes = [
-    ...combinedServerRecipes,
-    ...customRecipes,
-    ...DUMMY_RECIPES.filter(
-      (dummy) =>
-        !combinedServerRecipes.some((sr) => (sr.nama || '').toLowerCase() === dummy.nama.toLowerCase()) &&
-        !customRecipes.some((cr) => (cr.nama || '').toLowerCase() === dummy.nama.toLowerCase())
+    ...mergedServerRecipes,
+    ...customRecipes.filter(
+      (cr) =>
+        !mergedServerRecipes.some(
+          (sr) => (sr.nama || '').toLowerCase() === (cr.nama || '').toLowerCase()
+        )
     ),
   ];
 
   const filteredRecipes = allRecipes.filter((resep) => {
     if (selectedFilter === 'Semua') return true;
-    return (resep.bahanUtama || []).some((b) => b.includes(selectedFilter.toLowerCase()));
+    return (resep.bahanUtama || []).some((b) =>
+      b.includes(selectedFilter.toLowerCase())
+    );
   });
 
   return (
@@ -197,7 +188,7 @@ export default function ResepPage({
       )}
       {error && (
         <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5 mb-3">
-          {error} — menampilkan resep lokal yang tersedia.
+          {error} — menampilkan resep yang tersedia.
         </p>
       )}
 
@@ -218,9 +209,9 @@ export default function ResepPage({
         ))}
       </div>
 
-      {items.length === 0 || filteredRecipes.length === 0 ? (
+      {filteredRecipes.length === 0 ? (
         <div className="bg-gray-100/80 p-5 rounded-2xl text-xs text-gray-600 text-center">
-          Inventaris kosong atau resep tidak ditemukan.
+          Belum ada resep yang cocok dengan filter ini.
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -292,7 +283,9 @@ export default function ResepPage({
             <h4 className="text-xs font-bold text-gray-800 mb-2">Cara Membuat:</h4>
             <ol className="list-decimal list-inside space-y-2 text-xs text-gray-700 mb-6">
               {(activeRecipe.langkah || []).map((step, idx) => (
-                <li key={idx} className="leading-relaxed">{step}</li>
+                <li key={idx} className="leading-relaxed">
+                  {step}
+                </li>
               ))}
             </ol>
             <button

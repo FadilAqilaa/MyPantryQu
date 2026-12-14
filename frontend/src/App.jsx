@@ -1321,6 +1321,8 @@ export default function App() {
             <HomePage
               user={user}
               items={items}
+              serverRecipes={serverRecipes}
+              customRecipes={customRecipes}
               onOpenAddModal={() => {
                 setEditingItem(null);
                 setIsAddModalOpen(true);

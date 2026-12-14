@@ -1,7 +1,14 @@
 import React from 'react';
-import { Leaf, Check, Plus, Clock, AlertTriangle, ChevronRight } from 'lucide-react';
+import { Leaf, Check, Plus, Clock, AlertTriangle, ChevronRight, Utensils } from 'lucide-react';
 
-export default function HomePage({ user, items = [], onOpenAddModal, onSelectRecipe }) {
+export default function HomePage({
+  user,
+  items = [],
+  serverRecipes = [],
+  customRecipes = [],
+  onOpenAddModal,
+  onSelectRecipe,
+}) {
   const amanCount = items.filter((item) => item.sisaHari > 3).length;
   const segeraCount = items.filter((item) => item.sisaHari > 0 && item.sisaHari <= 3).length;
   const lewatCount = items.filter((item) => item.sisaHari <= 0).length;
@@ -11,6 +18,44 @@ export default function HomePage({ user, items = [], onOpenAddModal, onSelectRec
     .sort((a, b) => a.sisaHari - b.sisaHari);
 
   const namaDepan = user?.nama ? user.nama.trim().split(' ')[0] : 'Pengguna';
+
+  // Cari resep asli yang cocok dengan bahan zona kuning (1-3 hari), lalu semua bahan yang dimiliki
+  const yellowNames = items
+    .filter((i) => i.sisaHari >= 1 && i.sisaHari <= 3)
+    .map((i) => (i.nama || '').toLowerCase().trim())
+    .filter(Boolean);
+
+  const allInventoryNames = items
+    .map((i) => (i.nama || '').toLowerCase().trim())
+    .filter(Boolean);
+
+  const combinedRecipes = [
+    ...serverRecipes,
+    ...customRecipes.filter(
+      (cr) =>
+        !serverRecipes.some(
+          (sr) => (sr.nama || '').toLowerCase() === (cr.nama || '').toLowerCase()
+        )
+    ),
+  ];
+
+  const yellowMatch = combinedRecipes.find((resep) =>
+    (resep.bahanUtama || []).some((b) =>
+      yellowNames.some((yn) => yn.includes(b) || b.includes(yn))
+    )
+  );
+
+  const anyMatch =
+    yellowMatch ||
+    combinedRecipes.find((resep) =>
+      (resep.bahanUtama || []).some((b) =>
+        allInventoryNames.some((inv) => inv.includes(b) || b.includes(inv))
+      )
+    ) ||
+    combinedRecipes[0] ||
+    null;
+
+  const isUsingYellow = Boolean(yellowMatch);
 
   return (
     <div className="pb-24 px-5 pt-7">
@@ -100,7 +145,7 @@ export default function HomePage({ user, items = [], onOpenAddModal, onSelectRec
         )}
       </div>
 
-      {/* Rekomendasi Resep Cepat */}
+      {/* Rekomendasi Resep Cepat Dinamis */}
       <div>
         <h2 className="text-base font-bold text-gray-800 mb-3">Resep untuk bahanmu</h2>
         <div
@@ -108,13 +153,28 @@ export default function HomePage({ user, items = [], onOpenAddModal, onSelectRec
           className="bg-white rounded-2xl p-4 flex items-center justify-between shadow-sm border border-gray-100 cursor-pointer hover:border-[#2D7A53]/40 transition-all"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-[#D9F99D] flex items-center justify-center text-[#3F6212] shrink-0">
-              <AlertTriangle size={20} />
+            <div
+              className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
+                isUsingYellow
+                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                  : 'bg-[#E8F3ED] text-[#2D7A53]'
+              }`}
+            >
+              {isUsingYellow ? <AlertTriangle size={20} /> : <Utensils size={20} />}
             </div>
             <div>
-              <h3 className="text-sm font-bold text-gray-800">Omelet Bayam Keju</h3>
+              <h3 className="text-sm font-bold text-gray-800">
+                {anyMatch ? anyMatch.nama : 'Lihat Rekomendasi Resep'}
+              </h3>
               <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-1">
-                <Clock size={12} /> 15 menit · Pakai bahan segera kedaluwarsa
+                <Clock size={12} />{' '}
+                {anyMatch
+                  ? `${anyMatch.waktu || '15 menit'} · ${
+                      isUsingYellow
+                        ? 'Pakai bahan segera kedaluwarsa'
+                        : 'Sesuai stok di dapurmu'
+                    }`
+                  : 'Cek olahan dari bahan yang tersedia'}
               </p>
             </div>
           </div>
