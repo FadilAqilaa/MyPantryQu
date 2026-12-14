@@ -45,18 +45,22 @@ class StorageLocationResponse(BaseSchema):
 class FoodItemCreate(BaseModel):
     nama: str
     jumlah: int
+    tanggal_pembelian: date | None = None
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    id_jenis_bahan: UUID | None = None
     foto_url: str | None = None
 
 class FoodItemResponse(BaseSchema):
     id_food_item: UUID
     nama: str
     jumlah: int
+    tanggal_pembelian: date | None = None
     tanggal_kadaluwarsa: date
     id_user: UUID
     id_location: UUID
+    id_jenis_bahan: UUID | None = None
     foto_url: str | None = None
 
 # 5. Schema Recipe
@@ -117,3 +121,17 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+# Schema Jenis Bahan
+class JenisBahanCreate(BaseModel):
+    nama_jenis: str = Field(min_length=2, max_length=100)
+    kategori: str | None = Field(default=None, max_length=50)
+    masa_simpan_hari: int = Field(gt=0, le=3650)
+
+
+class JenisBahanResponse(BaseSchema):
+    id_jenis_bahan: UUID
+    nama_jenis: str
+    kategori: str | None
+    masa_simpan_hari: int
+    id_admin: UUID

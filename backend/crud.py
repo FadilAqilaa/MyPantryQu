@@ -1,4 +1,3 @@
-
 from sqlalchemy.orm import Session
 from models import FoodItem
 from schemas import FoodItemCreate
@@ -12,6 +11,10 @@ from models import Admin
 from schemas import AdminCreate
 from models import User
 from schemas import UserCreate
+from models import StorageLocation
+from schemas import StorageLocationCreate
+from models import JenisBahan
+from schemas import JenisBahanCreate
 
 
 # CREATE - Menambahkan data makanan
@@ -63,10 +66,6 @@ def delete_food_item(db: Session, db_food: FoodItem):
     db.commit()
 
     return True
-
-
-from models import StorageLocation
-from schemas import StorageLocationCreate
 
 
 # CREATE - Menambahkan lokasi penyimpanan
@@ -346,6 +345,44 @@ def delete_user(db: Session, db_user: User):
     db.commit()
 
     return True
+
+
+# CRUD - Master Jenis Bahan
+def get_jenis_bahan(db: Session):
+    return db.query(JenisBahan).order_by(JenisBahan.nama_jenis.asc()).all()
+
+
+def get_jenis_bahan_by_id(db: Session, jenis_id):
+    return db.query(JenisBahan).filter(
+        JenisBahan.id_jenis_bahan == jenis_id
+    ).first()
+
+
+def create_jenis_bahan(db: Session, data: JenisBahanCreate, admin_id):
+    bahan = JenisBahan(
+        **data.model_dump(),
+        id_admin=admin_id
+    )
+    db.add(bahan)
+    db.commit()
+    db.refresh(bahan)
+    return bahan
+
+
+def update_jenis_bahan(db: Session, bahan: JenisBahan, data: JenisBahanCreate):
+    for key, value in data.model_dump().items():
+        setattr(bahan, key, value)
+
+    db.commit()
+    db.refresh(bahan)
+    return bahan
+
+
+def delete_jenis_bahan(db: Session, bahan: JenisBahan):
+    db.delete(bahan)
+    db.commit()
+    return True
+
 
 # UPDATE - Menandai satu notifikasi sudah dibaca
 def mark_notification_as_read(
