@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, BookmarkCheck } from 'lucide-react';
 import { SESSION_STORAGE_KEY } from './LoginPage';
 
 const API_URL =
@@ -32,6 +32,7 @@ function normalizeServerRecipe(item, idx, isFeaturedFallback = false) {
     bahanUtama: rawBahan,
     bahanTambahan: Array.isArray(item.bahanTambahan) ? item.bahanTambahan : [],
     isFeatured: Boolean(item.isFeatured ?? isFeaturedFallback),
+    isUserOwned: Boolean(item.isUserOwned || item.id_user),
     langkah: langkahList,
     foto_url: item.foto_url || null,
   };
@@ -49,6 +50,16 @@ export default function ResepPage({
   const [recommendedKeys, setRecommendedKeys] = useState(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const prevCustomLenRef = useRef(customRecipes.length);
+
+  // Otomatis pindah ke tab "Resep Andalan" setelah menambah resep baru
+  useEffect(() => {
+    if (customRecipes.length > prevCustomLenRef.current) {
+      setSelectedFilter('Resep Andalan');
+    }
+    prevCustomLenRef.current = customRecipes.length;
+  }, [customRecipes.length]);
 
   useEffect(() => {
     let active = true;
@@ -132,31 +143,43 @@ export default function ResepPage({
   }, []);
 
   const yellowItems = items.filter((i) => i.sisaHari >= 1 && i.sisaHari <= 3);
-  const filterTags = ['Semua', ...yellowItems.map((i) => i.nama)];
+  const filterTags = ['Semua', 'Resep Andalan', ...yellowItems.map((i) => i.nama)];
   const inventoryNames = items.map((i) => (i.nama || '').toLowerCase());
+
+  const normalizedCustomRecipes = customRecipes.map((cr) => ({
+    ...cr,
+    isUserOwned: true,
+  }));
 
   const mergedServerRecipes = (
     fetchedRecipes.length > 0 ? fetchedRecipes : serverRecipes
-  ).map((sr) => ({
-    ...sr,
-    isFeatured:
-      sr.isFeatured ||
-      recommendedKeys.has(String(sr.id)) ||
-      recommendedKeys.has((sr.nama || '').toLowerCase()),
-  }));
+  ).map((sr) => {
+    const matchingCustom = normalizedCustomRecipes.find(
+      (cr) => (cr.nama || '').toLowerCase() === (sr.nama || '').toLowerCase()
+    );
+    return {
+      ...sr,
+      isUserOwned: Boolean(sr.isUserOwned || sr.id_user || matchingCustom),
+      isFeatured:
+        sr.isFeatured ||
+        recommendedKeys.has(String(sr.id)) ||
+        recommendedKeys.has((sr.nama || '').toLowerCase()),
+    };
+  });
 
   const allRecipes = [
-    ...mergedServerRecipes,
-    ...customRecipes.filter(
+    ...normalizedCustomRecipes.filter(
       (cr) =>
         !mergedServerRecipes.some(
           (sr) => (sr.nama || '').toLowerCase() === (cr.nama || '').toLowerCase()
         )
     ),
+    ...mergedServerRecipes,
   ];
 
   const filteredRecipes = allRecipes.filter((resep) => {
     if (selectedFilter === 'Semua') return true;
+    if (selectedFilter === 'Resep Andalan') return Boolean(resep.isUserOwned);
     return (resep.bahanUtama || []).some((b) =>
       b.includes(selectedFilter.toLowerCase())
     );
@@ -168,7 +191,9 @@ export default function ResepPage({
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Resep untukmu</h1>
           <p className="text-xs text-gray-500 mt-1">
-            Memakai bahan zona kuning (1–3 hari lagi)
+            {selectedFilter === 'Resep Andalan'
+              ? 'Koleksi resep andalan yang kamu buat sendiri'
+              : 'Memakai bahan zona kuning (1–3 hari lagi)'}
           </p>
         </div>
         {onOpenAddRecipe && (
@@ -210,8 +235,21 @@ export default function ResepPage({
       </div>
 
       {filteredRecipes.length === 0 ? (
-        <div className="bg-gray-100/80 p-5 rounded-2xl text-xs text-gray-600 text-center">
-          Belum ada resep yang cocok dengan filter ini.
+        <div className="bg-gray-100/80 p-5 rounded-2xl text-xs text-gray-600 text-center space-y-3">
+          <p>
+            {selectedFilter === 'Resep Andalan'
+              ? 'Kamu belum memiliki resep andalan. Yuk tambahkan resep kreasimu sendiri!'
+              : 'Belum ada resep yang cocok dengan filter ini.'}
+          </p>
+          {selectedFilter === 'Resep Andalan' && onOpenAddRecipe && (
+            <button
+              type="button"
+              onClick={onOpenAddRecipe}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#2D7A53] text-white font-semibold rounded-xl hover:bg-[#246343]"
+            >
+              <Plus size={14} /> Tambah Resep Andalan
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -238,7 +276,14 @@ export default function ResepPage({
                     className="w-full h-36 object-cover rounded-xl mb-3"
                   />
                 )}
-                <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="text-base font-bold text-gray-900">{resep.nama}</h2>
+                  {resep.isUserOwned && (
+                    <span className="inline-flex items-center gap-1 bg-[#E8F3ED] text-[#2D7A53] text-[10px] font-semibold px-2.5 py-0.5 rounded-full flex-shrink-0">
+                      <BookmarkCheck size={11} /> Resep Andalan
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {resep.waktu || '15 menit'} · {resep.tingkat || 'Mudah'}
                 </p>
