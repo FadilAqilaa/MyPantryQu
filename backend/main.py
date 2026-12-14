@@ -65,6 +65,12 @@ class RecipeCreate(BaseModel):
     langkah_pembuatan: Optional[str] = None
 
 
+class RecipeUpdate(BaseModel):
+    nama_resep: str
+    bahan: str
+    langkah_pembuatan: Optional[str] = None
+
+
 class WasteGuideCreate(BaseModel):
     jenis_sampah: str
     intruksi: str
@@ -163,11 +169,6 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
 def get_my_profile(
     current_user=Depends(get_current_user),
 ):
-    """
-    Mengambil profil dan preferensi pengguna
-    berdasarkan akun yang sedang login.
-    """
-
     uid = str(current_user.id_user)
 
     try:
@@ -223,11 +224,6 @@ def update_my_profile(
     payload: dict,
     current_user=Depends(get_current_user),
 ):
-    """
-    Memperbarui nama, username, dan preferensi pengguna.
-    Hanya data yang dikirim yang akan diperbarui.
-    """
-
     uid = str(current_user.id_user)
 
     clean_nama = None
@@ -422,6 +418,7 @@ def daftar_makanan(
                 "id_food_item": str(f.id_food_item),
                 "nama": f.nama,
                 "jumlah": f.jumlah,
+                "satuan": f.satuan or "pcs",
                 "tanggal_pembelian": f.tanggal_pembelian,
                 "tanggal_kadaluwarsa": f.tanggal_kadaluwarsa,
                 "id_user": str(f.id_user),
@@ -451,6 +448,7 @@ def detail_makanan(
         "id_food_item": str(food.id_food_item),
         "nama": food.nama,
         "jumlah": food.jumlah,
+        "satuan": food.satuan or "pcs",
         "tanggal_kadaluwarsa": food.tanggal_kadaluwarsa,
         "id_user": str(food.id_user),
         "id_location": str(food.id_location),
@@ -562,6 +560,7 @@ def cek_kedaluwarsa_harian(
             f.id_food_item,
             f.nama,
             f.jumlah,
+            f.satuan,
             f.tanggal_kadaluwarsa,
             f.id_user,
             f.id_location,
@@ -581,6 +580,7 @@ def cek_kedaluwarsa_harian(
     hasil = []
     for r in rows:
         item = dict(r)
+        item["satuan"] = item.get("satuan") or "pcs"
         tgl_exp = item.get("tanggal_kadaluwarsa")
         sisa_hari = (tgl_exp - hari_ini).days if tgl_exp else None
 
@@ -664,7 +664,7 @@ def rekomendasi_zona_kuning(
     }
 
 
-# --- FR-06 & FR-07: Lihat, tambah, dan hapus resep ---
+# --- FR-06 & FR-07: Lihat, tambah, edit, dan hapus resep ---
 @app.get("/recipes")
 def daftar_resep(current_user=Depends(get_current_user)):
     with engine.connect() as conn:
@@ -716,6 +716,65 @@ def tambah_resep(
         raise HTTPException(
             status_code=400,
             detail=f"Gagal menambah resep: {exc}",
+        )
+
+
+@app.put("/recipes/{recipe_id}")
+def ubah_resep(
+    recipe_id: str,
+    payload: RecipeUpdate,
+    current_user=Depends(get_current_user),
+):
+    nama_clean = payload.nama_resep.strip()
+    bahan_clean = payload.bahan.strip()
+    langkah_clean = (payload.langkah_pembuatan or "").strip() or None
+
+    if not nama_clean or not bahan_clean:
+        raise HTTPException(
+            status_code=400,
+            detail="Nama resep dan bahan utama wajib diisi.",
+        )
+
+    try:
+        with engine.begin() as conn:
+            row = (
+                conn.execute(
+                    text("""
+                        UPDATE public.recipes
+                        SET nama_resep = :nama_resep,
+                            bahan = :bahan,
+                            langkah_pembuatan = :langkah_pembuatan
+                        WHERE id_recipe = CAST(:recipe_id AS uuid)
+                          AND id_user = CAST(:id_user AS uuid)
+                        RETURNING id_recipe, nama_resep, bahan, id_user, id_admin, langkah_pembuatan
+                    """),
+                    {
+                        "nama_resep": nama_clean,
+                        "bahan": bahan_clean,
+                        "langkah_pembuatan": langkah_clean,
+                        "recipe_id": recipe_id,
+                        "id_user": str(current_user.id_user),
+                    },
+                )
+                .mappings()
+                .first()
+            )
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="Resep tidak ditemukan atau bukan milik pengguna.",
+            )
+
+        return {"status": "sukses", "message": "Resep berhasil diperbarui.", "data": dict(row)}
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Gagal memperbarui resep: {exc}",
         )
 
 
@@ -894,6 +953,7 @@ def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
         )
     return {"total": len(rows), "data": [dict(r) for r in rows]}
 
+
 # ==========================================
 # FR-08: MASTER JENIS BAHAN (USER & ADMIN)
 # ==========================================
@@ -914,6 +974,7 @@ def daftar_jenis_bahan_publik(
             for item in items
         ],
     }
+
 
 # ==========================================
 # FR-08: MASTER JENIS BAHAN (ADMIN)

@@ -1123,7 +1123,9 @@ export default function App() {
   // TAMBAH / EDIT RESEP ANDALAN
   // ==========================================
 
-  const handleSaveCustomRecipe = async (recipeData) => {
+const handleSaveCustomRecipe = async (recipeData) => {
+    const isServerEdit = typeof recipeData.id === 'string';
+
     setCustomRecipes((previousRecipes) => {
       const exists = previousRecipes.some(
         (recipe) => recipe.id === recipeData.id
@@ -1131,42 +1133,47 @@ export default function App() {
 
       if (exists) {
         return previousRecipes.map((recipe) =>
-          recipe.id === recipeData.id
-            ? recipeData
-            : recipe
+          recipe.id === recipeData.id ? recipeData : recipe
         );
       }
 
       return [recipeData, ...previousRecipes];
     });
 
+    if (isServerEdit) {
+      setServerRecipes((previousRecipes) =>
+        previousRecipes.map((recipe) =>
+          recipe.id === recipeData.id
+            ? { ...recipe, ...recipeData, isUserOwned: true }
+            : recipe
+        )
+      );
+    }
+
     if (user?.access_token && user?.role !== 'admin') {
       try {
-        const res = await fetch(
-          `${API_URL}/recipes`,
-          {
-            method: 'POST',
-            headers: getAuthHeaders(user.access_token),
+        const endpoint = isServerEdit
+          ? `${API_URL}/recipes/${recipeData.id}`
+          : `${API_URL}/recipes`;
 
-            body: JSON.stringify({
-              nama_resep: recipeData.nama,
-              bahan: recipeData.bahanUtama.join(', '),
-              langkah_pembuatan: recipeData.langkah.join('\n'),
-            }),
-          }
-        );
+        const res = await fetch(endpoint, {
+          method: isServerEdit ? 'PUT' : 'POST',
+          headers: getAuthHeaders(user.access_token),
+          body: JSON.stringify({
+            nama_resep: recipeData.nama,
+            bahan: recipeData.bahanUtama.join(', '),
+            langkah_pembuatan: recipeData.langkah.join('\n'),
+          }),
+        });
 
-        if (res.ok) {
+        if (res.ok && !isServerEdit) {
           const created = await res.json();
-
           const newId = created.data?.id_recipe;
 
           if (newId) {
             setCustomRecipes((previousRecipes) =>
               previousRecipes.map((recipe) =>
-                recipe.id === recipeData.id
-                  ? { ...recipe, id: newId }
-                  : recipe
+                recipe.id === recipeData.id ? { ...recipe, id: newId } : recipe
               )
             );
 
@@ -1179,19 +1186,11 @@ export default function App() {
               ...previousRecipes,
             ]);
           }
-
-        } else {
-          console.error(
-            'Server gagal menyimpan resep:',
-            await res.text()
-          );
+        } else if (!res.ok) {
+          console.error('Server gagal menyimpan resep:', await res.text());
         }
-
       } catch (error) {
-        console.error(
-          'Gagal menyimpan resep:',
-          error
-        );
+        console.error('Gagal menyimpan resep:', error);
       }
     }
   };
