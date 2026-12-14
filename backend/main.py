@@ -3,7 +3,7 @@ import json
 from datetime import date
 from typing import Optional
 from pydantic import BaseModel
-from push_service import send_push_notification, VAPID_PUBLIC_KEY
+from push_service import send_push_notification, get_vapid_config
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,10 +42,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "https://my-pantry-qu.vercel.app",
-        "https://my-pantry-np3xu1aa3-nthng8.vercel.app",
-        "https://my-pantry-hsc611bjt-nthng8.vercel.app",
-        "https://my-pantry-bwnnpn19w-nthng8.vercel.app",
     ],
+    allow_origin_regex=r"https://my-pantry.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -953,10 +951,11 @@ def daftar_notifikasi(
 
             pesan = None
 
-            if sisa_hari == 3:
+            
+            if 1 <= sisa_hari <= 3:
                 pesan = (
                     f"Bahan {food.nama} akan kedaluwarsa "
-                    f"pada {food.tanggal_kadaluwarsa} (3 hari lagi)."
+                    f"pada {food.tanggal_kadaluwarsa} ({sisa_hari} hari lagi)."
                 )
 
             elif sisa_hari <= 0:
@@ -1070,14 +1069,15 @@ def baca_semua_notifikasi(
 
 @app.get("/push/public-key")
 def get_push_public_key():
-    if not VAPID_PUBLIC_KEY:
+    public_key, _, _ = get_vapid_config()
+    if not public_key:
         raise HTTPException(
             status_code=500,
             detail="VAPID Public Key belum dikonfigurasi."
         )
 
     return {
-        "publicKey": VAPID_PUBLIC_KEY
+        "publicKey": public_key
     }
 
 
