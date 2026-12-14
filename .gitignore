@@ -1,5 +1,5 @@
-
 # Environment variables and secrets
+backend/.env
 .env
 .env.*
 
@@ -10,3 +10,4 @@ venv/
 # Python cache
 __pycache__/
 *.py[cod]
+*.pyc

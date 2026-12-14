@@ -1,6 +1,15 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Check, Camera, X } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+
+const getTodayLocalIso = () => {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const STORAGE_ESTIMATES = {
   'telur': { 'Rak dapur': 14, 'Kulkas': 21, 'Freezer': -1 },
@@ -22,77 +31,152 @@ const STORAGE_ESTIMATES = {
   'makanan kaleng': { 'Rak dapur': 730, 'Kulkas': 730, 'Freezer': -1 },
 };
 
-export default function AddFoodModal({ isOpen, onClose, onSave, editData = null }) {
+export default function AddFoodModal({
+  isOpen,
+  onClose,
+  onSave,
+  editData = null,
+  defaultSatuan = 'pcs',
+  defaultLokasi = 'Kulkas',
+}) {
   const [nama, setNama] = useState('');
   const [kategori, setKategori] = useState('Sayur');
-  const [lokasi, setLokasi] = useState('Kulkas');
-  const [jumlah, setJumlah] = useState('4');
-  const [satuan, setSatuan] = useState('pcs');
-  const [tglBeli, setTglBeli] = useState('2026-12-04');
+  const [lokasi, setLokasi] = useState(defaultLokasi);
+  const [jumlah, setJumlah] = useState('1');
+  const [satuan, setSatuan] = useState(defaultSatuan);
+
+  const [tglBeli, setTglBeli] = useState(getTodayLocalIso);
   const [tidakTahuExp, setTidakTahuExp] = useState(true);
   const [tglExpManual, setTglExpManual] = useState('');
+
   const [errorNama, setErrorNama] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // State khusus foto
+  // Foto bahan
   const [fileFoto, setFileFoto] = useState(null);
   const [previewFoto, setPreviewFoto] = useState('');
   const fileInputRef = useRef(null);
 
+  // ==========================================
+  // RESET DAN ISI FORM
+  // ==========================================
+
   useEffect(() => {
+    if (!isOpen) return;
+
     if (editData) {
-      setNama(editData.nama);
+      setNama(editData.nama || '');
       setKategori(editData.kategori || 'Sayur');
-      setLokasi(editData.lokasi);
-      const parts = editData.jumlah.split(' ');
+      setLokasi(editData.lokasi || defaultLokasi || 'Kulkas');
+
+      const parts = (editData.jumlah || '1 pcs').split(' ');
+
       setJumlah(parts[0] || '1');
-      setSatuan(parts[1] || 'pcs');
+      setSatuan(editData.satuan || parts[1] || defaultSatuan || 'pcs');
+
       setFileFoto(null);
       setPreviewFoto(editData.foto_url || '');
+
+      setTglBeli(
+        editData.tanggal_beli || getTodayLocalIso()
+      );
+
+      setTidakTahuExp(false);
+      setTglExpManual(editData.tanggal_kadaluwarsa || '');
     } else {
       setNama('');
       setKategori('Sayur');
-      setLokasi('Kulkas');
+      setLokasi(defaultLokasi || 'Kulkas');
       setJumlah('1');
-      setSatuan('pcs');
-      setTglBeli('2026-12-04');
+      setSatuan(defaultSatuan || 'pcs');
+
+      setTglBeli(getTodayLocalIso());
       setTidakTahuExp(true);
       setTglExpManual('');
+
       setErrorNama('');
       setFileFoto(null);
       setPreviewFoto('');
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
-  }, [editData, isOpen]);
+  }, [editData, isOpen, defaultSatuan, defaultLokasi]);
 
   if (!isOpen) return null;
 
+  // ==========================================
+  // FOTO BAHAN
+  // ==========================================
+
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
+
     if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      alert('File harus berupa gambar.');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Ukuran foto maksimal 5 MB.');
+      return;
+    }
+
     setFileFoto(file);
     setPreviewFoto(URL.createObjectURL(file));
   };
 
   const handleRemoveFoto = (e) => {
     e.stopPropagation();
+
     setFileFoto(null);
     setPreviewFoto('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
+  // ==========================================
+  // ESTIMASI MASA SIMPAN
+  // ==========================================
+
   const getEstimation = () => {
-    const key = Object.keys(STORAGE_ESTIMATES).find((k) =>
-      nama.trim().toLowerCase().includes(k)
-    );
+    const normalizedName = nama.trim().toLowerCase();
+
+    const key = Object.keys(STORAGE_ESTIMATES)
+      .sort((a, b) => b.length - a.length)
+      .find((item) => normalizedName.includes(item));
+
     if (!key) return null;
-    return STORAGE_ESTIMATES[key][lokasi];
+
+    return STORAGE_ESTIMATES[key][lokasi] ?? null;
   };
 
   const estDays = getEstimation();
 
+  // ==========================================
+  // TANGGAL
+  // ==========================================
+
+  const getBaseDate = () => {
+    if (!tglBeli) {
+      return new Date();
+    }
+
+    const [year, month, day] = tglBeli.split('-').map(Number);
+
+    return new Date(year, month - 1, day);
+  };
+
   const getFormattedExpDate = (daysToAdd) => {
-    const baseDate = tglBeli ? new Date(tglBeli) : new Date('2026-12-04');
+    const baseDate = getBaseDate();
+
     baseDate.setDate(baseDate.getDate() + daysToAdd);
+
     return baseDate.toLocaleDateString('id-ID', {
       day: 'numeric',
       month: 'short',
@@ -101,44 +185,85 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
   };
 
   const getIsoExpDate = (daysToAdd) => {
-    const baseDate = tglBeli ? new Date(tglBeli) : new Date('2026-12-04');
+    const baseDate = getBaseDate();
+
     baseDate.setDate(baseDate.getDate() + daysToAdd);
-    return baseDate.toISOString().split('T')[0];
+
+    const year = baseDate.getFullYear();
+    const month = String(baseDate.getMonth() + 1).padStart(2, '0');
+    const day = String(baseDate.getDate()).padStart(2, '0');
+
+    return `${year}-${month}-${day}`;
   };
+
+  // ==========================================
+  // SIMPAN BAHAN
+  // ==========================================
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
     if (!nama.trim()) {
-      setErrorNama('Nama bahan wajib diisi');
+      setErrorNama('Nama bahan wajib diisi.');
       return;
     }
+
+    if (!jumlah || Number(jumlah) <= 0) {
+      alert('Jumlah bahan harus lebih dari 0.');
+      return;
+    }
+
+    if (!tglBeli) {
+      alert('Tanggal pembelian wajib diisi.');
+      return;
+    }
+
+    let sisaHariFinal = 3;
+
+    if (tidakTahuExp && estDays !== null && estDays >= 0) {
+      sisaHariFinal = estDays;
+    } else {
+      if (!tglExpManual) {
+        alert('Silakan isi tanggal kedaluwarsa.');
+        return;
+      }
+
+      const [year, month, day] = tglExpManual.split('-').map(Number);
+      const expiryDate = new Date(year, month - 1, day);
+      const purchaseDate = getBaseDate();
+
+      sisaHariFinal = Math.round(
+        (expiryDate - purchaseDate) / (1000 * 60 * 60 * 24)
+      );
+
+      if (sisaHariFinal < 0) {
+        alert('Tanggal kedaluwarsa tidak boleh sebelum tanggal pembelian.');
+        return;
+      }
+    }
+
     setErrorNama('');
     setIsSubmitting(true);
 
-    let sisaHariFinal = 3;
-    if (tidakTahuExp && estDays !== null && estDays >= 0) {
-      sisaHariFinal = estDays;
-    } else if (tglExpManual) {
-      const today = new Date('2026-12-04');
-      const exp = new Date(tglExpManual);
-      sisaHariFinal = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
-    }
-
     try {
-      // Pertahankan foto lama saat edit jika user tidak memilih file baru
-      let uploadedFotoUrl = previewFoto && !fileFoto ? previewFoto : null;
+      let uploadedFotoUrl =
+        previewFoto && !fileFoto ? previewFoto : null;
 
-      // Upload foto baru ke Supabase Storage jika ada file yang dipilih
+      // Upload foto baru jika dipilih
       if (fileFoto) {
         const fileExt = fileFoto.name.split('.').pop();
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+
+        const fileName =
+          `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
 
         const { error: uploadError } = await supabase.storage
           .from('food-items-images')
           .upload(fileName, fileFoto);
 
         if (uploadError) {
-          throw new Error(`Gagal mengunggah foto: ${uploadError.message}`);
+          throw new Error(
+            `Gagal mengunggah foto: ${uploadError.message}`
+          );
         }
 
         const { data: urlData } = supabase.storage
@@ -150,29 +275,43 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
 
       await onSave({
         id: editData ? editData.id : Date.now(),
+
         nama: nama.trim(),
         kategori,
         lokasi,
+
         jumlah: `${jumlah} ${satuan}`,
         jumlahAngka: Number(jumlah),
         satuan,
+
         tglBeli: getFormattedExpDate(0),
+        tanggal_beli: tglBeli,
+
         tglKedaluwarsa: getFormattedExpDate(sisaHariFinal),
         tanggal_kadaluwarsa: getIsoExpDate(sisaHariFinal),
+
         sisaHari: sisaHariFinal,
         foto_url: uploadedFotoUrl,
       });
 
       onClose();
-    } catch (err) {
-      alert(err.message || 'Terjadi kesalahan saat menyimpan bahan.');
+    } catch (error) {
+      alert(
+        error.message ||
+        'Terjadi kesalahan saat menyimpan bahan.'
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  // ==========================================
+  // TAMPILAN
+  // ==========================================
+
   return (
     <div className="fixed inset-0 bg-[#F8F9F8] z-50 overflow-y-auto max-w-md mx-auto px-5 py-6 animate-sheet-up">
+
       <div className="flex items-center gap-3 mb-5">
         <button
           type="button"
@@ -181,13 +320,16 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
         >
           <ArrowLeft size={22} />
         </button>
+
         <h1 className="text-2xl font-bold text-gray-900">
           {editData ? 'Edit bahan' : 'Tambah bahan'}
         </h1>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 pb-8">
-        {/* Input tersembunyi untuk pilih gambar */}
+
+        {/* INPUT FOTO */}
+
         <input
           ref={fileInputRef}
           type="file"
@@ -196,7 +338,6 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
           className="hidden"
         />
 
-        {/* Kotak Upload & Preview Foto */}
         <div
           onClick={() => fileInputRef.current?.click()}
           className="relative border-2 border-dashed border-[#A7D3B9] bg-white rounded-2xl h-36 flex items-center justify-center cursor-pointer hover:bg-emerald-50/40 transition-colors overflow-hidden"
@@ -208,10 +349,11 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
                 alt="Preview bahan"
                 className="w-full h-full object-cover"
               />
+
               <button
                 type="button"
                 onClick={handleRemoveFoto}
-                className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white p-1.5 rounded-full transition-colors"
+                className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white p-1.5 rounded-full"
                 title="Hapus foto"
               >
                 <X size={14} />
@@ -220,35 +362,54 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
           ) : (
             <div className="flex flex-col items-center gap-1.5 text-gray-500">
               <Camera size={22} className="text-[#2D7A53]" />
-              <span className="text-xs font-medium">+ Foto bahan (opsional)</span>
+              <span className="text-xs font-medium">
+                + Foto bahan (opsional)
+              </span>
             </div>
           )}
         </div>
 
+        {/* NAMA BAHAN */}
+
         <div>
-          <label className="block text-xs font-bold text-gray-800 mb-1.5">Nama bahan</label>
+          <label className="block text-xs font-bold text-gray-800 mb-1.5">
+            Nama bahan
+          </label>
+
           <input
             type="text"
             value={nama}
             onChange={(e) => {
               setNama(e.target.value);
-              if (e.target.value.trim()) setErrorNama('');
+
+              if (e.target.value.trim()) {
+                setErrorNama('');
+              }
             }}
             placeholder="Contoh: Tomat, Telur, Ayam..."
             className={`w-full px-4 py-3 rounded-xl bg-white border text-sm text-gray-800 focus:outline-none ${
               errorNama
-                ? 'border-[#B9382C] focus:border-[#B9382C]'
+                ? 'border-[#B9382C]'
                 : 'border-gray-200 focus:border-[#2D7A53]'
             }`}
           />
+
           {errorNama && (
-            <p className="text-[11px] font-semibold text-[#B9382C] mt-1.5">× {errorNama}</p>
+            <p className="text-[11px] font-semibold text-[#B9382C] mt-1.5">
+              × {errorNama}
+            </p>
           )}
         </div>
 
+        {/* KATEGORI DAN LOKASI */}
+
         <div className="grid grid-cols-2 gap-3">
+
           <div>
-            <label className="block text-xs font-bold text-gray-800 mb-1.5">Kategori</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1.5">
+              Kategori
+            </label>
+
             <select
               value={kategori}
               onChange={(e) => setKategori(e.target.value)}
@@ -261,8 +422,12 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
               <option value="Makanan Matang">Makanan Matang</option>
             </select>
           </div>
+
           <div>
-            <label className="block text-xs font-bold text-gray-800 mb-1.5">Lokasi</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1.5">
+              Lokasi
+            </label>
+
             <select
               value={lokasi}
               onChange={(e) => setLokasi(e.target.value)}
@@ -275,19 +440,30 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
           </div>
         </div>
 
+        {/* JUMLAH DAN SATUAN */}
+
         <div className="grid grid-cols-2 gap-3">
+
           <div>
-            <label className="block text-xs font-bold text-gray-800 mb-1.5">Jumlah</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1.5">
+              Jumlah
+            </label>
+
             <input
               type="number"
-              min="1"
+              min="0.01"
+              step="any"
               value={jumlah}
               onChange={(e) => setJumlah(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-[#2D7A53]"
             />
           </div>
+
           <div>
-            <label className="block text-xs font-bold text-gray-800 mb-1.5">Satuan</label>
+            <label className="block text-xs font-bold text-gray-800 mb-1.5">
+              Satuan
+            </label>
+
             <select
               value={satuan}
               onChange={(e) => setSatuan(e.target.value)}
@@ -303,8 +479,13 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
           </div>
         </div>
 
+        {/* TANGGAL PEMBELIAN */}
+
         <div>
-          <label className="block text-xs font-bold text-gray-800 mb-1.5">Tanggal pembelian</label>
+          <label className="block text-xs font-bold text-gray-800 mb-1.5">
+            Tanggal pembelian
+          </label>
+
           <input
             type="date"
             value={tglBeli}
@@ -313,47 +494,64 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
           />
         </div>
 
+        {/* PILIHAN TANGGAL KEDALUWARSA */}
+
         <div
           onClick={() => setTidakTahuExp(!tidakTahuExp)}
           className="bg-white p-3.5 rounded-2xl border border-gray-100 flex items-center gap-3 cursor-pointer"
         >
           <div
             className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors ${
-              tidakTahuExp ? 'bg-[#2D7A53] text-white' : 'border-2 border-gray-300'
+              tidakTahuExp
+                ? 'bg-[#2D7A53] text-white'
+                : 'border-2 border-gray-300'
             }`}
           >
-            {tidakTahuExp && <Check size={15} strokeWidth={3} />}
+            {tidakTahuExp && (
+              <Check size={15} strokeWidth={3} />
+            )}
           </div>
-          <span className="text-xs font-bold text-gray-800">Tidak tahu tanggal kedaluwarsa</span>
+
+          <span className="text-xs font-bold text-gray-800">
+            Tidak tahu tanggal kedaluwarsa
+          </span>
         </div>
+
+        {/* HASIL ESTIMASI */}
 
         {tidakTahuExp ? (
           estDays === -1 ? (
             <div className="bg-[#FADBD8] text-[#A93226] p-4 rounded-2xl text-xs leading-relaxed font-medium">
-              ⚠️ Menurut standar FDA, <strong>{nama}</strong> tidak disarankan disimpan di Freezer.
-              Silakan pilih Kulkas/Rak dapur atau isi tanggal manual.
+              ⚠️ Bahan ini tidak disarankan disimpan di lokasi tersebut.
+              Silakan pilih lokasi lain atau isi tanggal kedaluwarsa manual.
             </div>
           ) : estDays !== null ? (
             <div className="bg-[#E3EFE8] text-[#235D3F] p-4 rounded-2xl text-xs leading-relaxed">
-              Estimasi masa simpan <strong>{nama.toLowerCase()}</strong> di {lokasi.toLowerCase()}:{' '}
+              Estimasi masa simpan <strong>{nama.toLowerCase()}</strong> di{' '}
+              {lokasi.toLowerCase()}:{' '}
               <strong>
-                {estDays === 0 ? '±4 jam (Segera konsumsi)' : `±${estDays} hari`}
+                {estDays === 0
+                  ? '±4 jam (Segera konsumsi)'
+                  : `±${estDays} hari`}
               </strong>{' '}
               ({getFormattedExpDate(estDays)})
             </div>
           ) : (
             <div className="space-y-3">
               <div className="bg-[#F9EBC3] text-[#7D5611] p-4 rounded-2xl text-xs leading-relaxed">
-                Acuan masa simpan jenis bahan ini belum ada. Mohon isi perkiraan tanggal
-                kedaluwarsa secara manual.
+                Acuan masa simpan jenis bahan ini belum tersedia.
+                Mohon isi perkiraan tanggal kedaluwarsa secara manual.
               </div>
+
               <div>
                 <label className="block text-xs font-bold text-gray-800 mb-1.5">
                   Perkiraan tanggal kedaluwarsa
                 </label>
+
                 <input
                   type="date"
                   value={tglExpManual}
+                  min={tglBeli}
                   onChange={(e) => setTglExpManual(e.target.value)}
                   className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-[#2D7A53]"
                 />
@@ -365,14 +563,18 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
             <label className="block text-xs font-bold text-gray-800 mb-1.5">
               Tanggal kedaluwarsa
             </label>
+
             <input
               type="date"
               value={tglExpManual}
+              min={tglBeli}
               onChange={(e) => setTglExpManual(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-[#2D7A53]"
             />
           </div>
         )}
+
+        {/* TOMBOL SIMPAN */}
 
         <button
           type="submit"
@@ -381,6 +583,7 @@ export default function AddFoodModal({ isOpen, onClose, onSave, editData = null 
         >
           {isSubmitting ? 'Menyimpan...' : 'Simpan'}
         </button>
+
       </form>
     </div>
   );

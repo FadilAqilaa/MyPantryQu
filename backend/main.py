@@ -1,12 +1,15 @@
+import json
 from datetime import date, timedelta
 from typing import Optional
+
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from models import Admin
 
+from push_service import send_push_notification, get_vapid_config
+from models import Admin, Notification, FoodItem
 from crud import (
     create_food_item,
     get_food_items,
@@ -20,8 +23,12 @@ from crud import (
     update_jenis_bahan,
     delete_jenis_bahan,
 )
-from schemas import FoodItemCreate
-
+from schemas import (
+    FoodItemCreate,
+    RegisterRequest,
+    LoginRequest,
+    JenisBahanCreate,
+)
 from auth_service import (
     register_user,
     authenticate_user,
@@ -30,11 +37,6 @@ from auth_service import (
     get_current_admin,
 )
 from database import get_db, engine
-from schemas import (
-    RegisterRequest,
-    LoginRequest,
-    JenisBahanCreate,
-)
 
 ADMIN_ID_DEFAULT = "765e677d-9017-4734-bdd6-1c50bce6e6f5"
 
@@ -42,7 +44,11 @@ app = FastAPI(title="API PantryKu")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://my-pantry-qu.vercel.app",
+    ],
+    allow_origin_regex=r"https://my-pantry.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -60,6 +66,14 @@ class RecipeCreate(BaseModel):
 class WasteGuideCreate(BaseModel):
     jenis_sampah: str
     intruksi: str
+
+
+class PushSubscriptionRequest(BaseModel):
+    subscription: dict
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str
 
 
 def _extract_user_id(current_user) -> str:
@@ -139,70 +153,316 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
     }
 
 
+# ==========================================
+# PROFIL DAN PREFERENSI PENGGUNA
+# ==========================================
+
+@app.get("/users/me")
+def get_my_profile(
+    current_user=Depends(get_current_user),
+):
+    """
+    Mengambil profil dan preferensi pengguna
+    berdasarkan akun yang sedang login.
+    """
+
+    uid = str(current_user.id_user)
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT
+                        id_user,
+                        nama,
+                        username,
+                        satuan_default,
+                        lokasi_default,
+                        notif_kedaluwarsa,
+                        izin_perangkat
+                    FROM public.users
+                    WHERE id_user = CAST(:uid AS uuid)
+                    LIMIT 1
+                """),
+                {"uid": uid},
+            ).mappings().first()
+
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="Pengguna tidak ditemukan."
+            )
+
+        return {
+            "message": "Profil berhasil diambil.",
+            "user": {
+                "id": str(row["id_user"]),
+                "nama": row["nama"],
+                "username": row["username"],
+                "satuanDefault": row["satuan_default"] or "pcs",
+                "lokasiDefault": row["lokasi_default"] or "Kulkas",
+                "notifKedaluwarsa": row["notif_kedaluwarsa"],
+                "izinPerangkat": row["izin_perangkat"],
+            }
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal mengambil data profil pengguna."
+        )
+
+
 @app.put("/users/me")
 def update_my_profile(
     payload: dict,
     current_user=Depends(get_current_user),
 ):
-    uid = _extract_user_id(current_user)
-    clean_nama = (payload.get("nama") or "").strip()
-    clean_username = (payload.get("username") or "").replace(" ", "").strip().lower()
+    """
+    Memperbarui nama, username, dan preferensi pengguna.
+    Hanya data yang dikirim yang akan diperbarui.
+    """
 
-    if not clean_nama and not clean_username:
-        raise HTTPException(status_code=400, detail="Nama atau username wajib diisi.")
+    uid = str(current_user.id_user)
+
+    # --------------------------------------
+    # VALIDASI NAMA
+    # --------------------------------------
+
+    clean_nama = None
+
+    if "nama" in payload:
+        clean_nama = (payload.get("nama") or "").strip()
+
+        if not clean_nama:
+            raise HTTPException(
+                status_code=400,
+                detail="Nama tidak boleh kosong."
+            )
+
+    # --------------------------------------
+    # VALIDASI USERNAME
+    # --------------------------------------
+
+    clean_username = None
+
+    if "username" in payload:
+        clean_username = (
+            (payload.get("username") or "")
+            .replace(" ", "")
+            .strip()
+            .lower()
+        )
+
+        if len(clean_username) < 3:
+            raise HTTPException(
+                status_code=400,
+                detail="Username minimal 3 karakter."
+            )
+
+    # --------------------------------------
+    # VALIDASI SATUAN DEFAULT
+    # --------------------------------------
+
+    satuan_default = None
+
+    if "satuanDefault" in payload:
+        satuan_default = payload.get("satuanDefault")
+
+        allowed_units = {
+            "pcs",
+            "ikat",
+            "kg",
+            "gram",
+            "liter",
+            "porsi",
+        }
+
+        if satuan_default not in allowed_units:
+            raise HTTPException(
+                status_code=400,
+                detail="Satuan default tidak valid."
+            )
+
+    # --------------------------------------
+    # VALIDASI LOKASI DEFAULT
+    # --------------------------------------
+
+    lokasi_default = None
+
+    if "lokasiDefault" in payload:
+        lokasi_default = payload.get("lokasiDefault")
+
+        allowed_locations = {
+            "Kulkas",
+            "Freezer",
+            "Rak dapur",
+        }
+
+        if lokasi_default not in allowed_locations:
+            raise HTTPException(
+                status_code=400,
+                detail="Lokasi default tidak valid."
+            )
+
+    # --------------------------------------
+    # VALIDASI PENGINGAT KEDALUWARSA
+    # --------------------------------------
+
+    notif_kedaluwarsa = None
+
+    if "notifKedaluwarsa" in payload:
+        notif_kedaluwarsa = payload.get("notifKedaluwarsa")
+
+        if not isinstance(notif_kedaluwarsa, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="Pengaturan notifikasi harus true atau false."
+            )
+
+    # --------------------------------------
+    # VALIDASI IZIN PERANGKAT
+    # --------------------------------------
+
+    izin_perangkat = None
+
+    if "izinPerangkat" in payload:
+        izin_perangkat = payload.get("izinPerangkat")
+
+        if not isinstance(izin_perangkat, bool):
+            raise HTTPException(
+                status_code=400,
+                detail="Izin perangkat harus true atau false."
+            )
+
+    # --------------------------------------
+    # PASTIKAN ADA DATA YANG DIKIRIM
+    # --------------------------------------
+
+    allowed_fields = {
+        "nama",
+        "username",
+        "satuanDefault",
+        "lokasiDefault",
+        "notifKedaluwarsa",
+        "izinPerangkat",
+    }
+
+    if not any(key in payload for key in allowed_fields):
+        raise HTTPException(
+            status_code=400,
+            detail="Tidak ada data yang perlu diperbarui."
+        )
+
+    # --------------------------------------
+    # SIMPAN KE DATABASE SUPABASE
+    # --------------------------------------
 
     try:
         with engine.begin() as conn:
-            if clean_username:
-                dup = conn.execute(
+
+            # Periksa username duplikat
+            if clean_username is not None:
+
+                duplicate = conn.execute(
                     text("""
                         SELECT 1
                         FROM public.users
                         WHERE LOWER(username) = :username
-                          AND id_user <> CAST(:uid AS uuid)
+                        AND id_user <> CAST(:uid AS uuid)
                         LIMIT 1
                     """),
-                    {"username": clean_username, "uid": uid},
+                    {
+                        "username": clean_username,
+                        "uid": uid,
+                    },
                 ).first()
-                if dup:
+
+                if duplicate:
                     raise HTTPException(
                         status_code=400,
-                        detail="Username sudah digunakan akun lain.",
+                        detail="Username sudah digunakan."
                     )
 
+            # Update hanya kolom yang dikirim
             row = conn.execute(
                 text("""
                     UPDATE public.users
                     SET
                         nama = COALESCE(:nama, nama),
-                        username = COALESCE(:username, username)
+                        username = COALESCE(:username, username),
+
+                        satuan_default = COALESCE(
+                            :satuan_default,
+                            satuan_default
+                        ),
+
+                        lokasi_default = COALESCE(
+                            :lokasi_default,
+                            lokasi_default
+                        ),
+
+                        notif_kedaluwarsa = COALESCE(
+                            :notif_kedaluwarsa,
+                            notif_kedaluwarsa
+                        ),
+
+                        izin_perangkat = COALESCE(
+                            :izin_perangkat,
+                            izin_perangkat
+                        )
+
                     WHERE id_user = CAST(:uid AS uuid)
-                    RETURNING id_user, nama, username
+
+                    RETURNING
+                        id_user,
+                        nama,
+                        username,
+                        satuan_default,
+                        lokasi_default,
+                        notif_kedaluwarsa,
+                        izin_perangkat
                 """),
                 {
-                    "nama": clean_nama or None,
-                    "username": clean_username or None,
+                    "nama": clean_nama,
+                    "username": clean_username,
+                    "satuan_default": satuan_default,
+                    "lokasi_default": lokasi_default,
+                    "notif_kedaluwarsa": notif_kedaluwarsa,
+                    "izin_perangkat": izin_perangkat,
                     "uid": uid,
                 },
             ).mappings().first()
 
             if not row:
-                raise HTTPException(status_code=404, detail="Pengguna tidak ditemukan.")
+                raise HTTPException(
+                    status_code=404,
+                    detail="Pengguna tidak ditemukan."
+                )
 
         return {
-            "message": "Profil berhasil diperbarui.",
+            "message": "Profil dan preferensi berhasil diperbarui.",
             "user": {
                 "id": str(row["id_user"]),
                 "nama": row["nama"],
                 "username": row["username"],
-            },
+                "satuanDefault": row["satuan_default"] or "pcs",
+                "lokasiDefault": row["lokasi_default"] or "Kulkas",
+                "notifKedaluwarsa": row["notif_kedaluwarsa"],
+                "izinPerangkat": row["izin_perangkat"],
+            }
         }
+
     except HTTPException:
         raise
-    except Exception as exc:
+
+    except Exception:
         raise HTTPException(
             status_code=500,
-            detail=f"Gagal memperbarui profil di database: {exc}",
+            detail="Gagal memperbarui profil dan preferensi pengguna."
         )
 
 
@@ -274,6 +534,7 @@ def detail_makanan(
         "foto_url": food.foto_url,
     }
 
+
 def hitung_tanggal_kadaluwarsa(db: Session, payload: FoodItemCreate):
     if payload.id_jenis_bahan:
         jenis = get_jenis_bahan_by_id(db, payload.id_jenis_bahan)
@@ -301,6 +562,7 @@ def hitung_tanggal_kadaluwarsa(db: Session, payload: FoodItemCreate):
 
     return payload
 
+
 @app.post("/food-items", status_code=201)
 def tambah_makanan(
     payload: FoodItemCreate,
@@ -320,6 +582,7 @@ def tambah_makanan(
         "id_food_item": str(food.id_food_item),
         "nama": food.nama,
     }
+
 
 @app.put("/food-items/{food_id}")
 def ubah_makanan(
@@ -345,6 +608,7 @@ def ubah_makanan(
         "message": "Makanan berhasil diperbarui.",
         "nama": updated.nama,
     }
+
 
 @app.delete("/food-items/{food_id}")
 def hapus_makanan(
@@ -707,6 +971,7 @@ def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
         )
     return {"total": len(rows), "data": [dict(r) for r in rows]}
 
+
 # ==========================================
 # FR-08: MASTER JENIS BAHAN (ADMIN)
 # ==========================================
@@ -767,3 +1032,362 @@ def hapus_jenis_bahan(
 
     delete_jenis_bahan(db, bahan)
     return {"message": "Jenis bahan berhasil dihapus."}
+
+
+# ==========================================
+# NOTIFIKASI IN-APP
+# ==========================================
+
+@app.get("/notifications")
+def daftar_notifikasi(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    uid = current_user.id_user
+    hari_ini = date.today()
+
+    # Periksa preferensi notifikasi pengguna
+    notif_enabled = db.execute(
+        text("""
+            SELECT notif_kedaluwarsa
+            FROM public.users
+            WHERE id_user = CAST(:uid AS uuid)
+        """),
+        {"uid": str(uid)}
+    ).scalar()
+
+    # Buat notifikasi otomatis jika fitur aktif
+    if notif_enabled:
+        foods = (
+            db.query(FoodItem)
+            .filter(FoodItem.id_user == uid)
+            .all()
+        )
+
+        for food in foods:
+            sisa_hari = (
+                food.tanggal_kadaluwarsa - hari_ini
+            ).days
+
+            pesan = None
+
+            if 1 <= sisa_hari <= 3:
+                pesan = (
+                    f"Bahan {food.nama} akan kedaluwarsa "
+                    f"pada {food.tanggal_kadaluwarsa} ({sisa_hari} hari lagi)."
+                )
+
+            elif sisa_hari <= 0:
+                pesan = (
+                    f"Bahan {food.nama} sudah kedaluwarsa "
+                    f"pada {food.tanggal_kadaluwarsa}."
+                )
+
+            if pesan:
+                # Cegah notifikasi yang sama dibuat berulang
+                existing = (
+                    db.query(Notification)
+                    .filter(
+                        Notification.id_user == uid,
+                        Notification.pesan == pesan
+                    )
+                    .first()
+                )
+
+                if not existing:
+                    notification = Notification(
+                        pesan=pesan,
+                        tanggal=hari_ini,
+                        status="belum_dibaca",
+                        id_user=uid
+                    )
+
+                    db.add(notification)
+
+        db.commit()
+
+    # Ambil seluruh notifikasi milik pengguna
+    notifications = (
+        db.query(Notification)
+        .filter(Notification.id_user == uid)
+        .order_by(Notification.tanggal.desc())
+        .all()
+    )
+
+    data = [
+        {
+            "id_notification": str(n.id_notification),
+            "pesan": n.pesan,
+            "tanggal": str(n.tanggal),
+            "status": n.status
+        }
+        for n in notifications
+    ]
+
+    return {
+        "total": len(data),
+        "belum_dibaca": sum(
+            1 for n in data
+            if n["status"] == "belum_dibaca"
+        ),
+        "data": data
+    }
+
+
+@app.put("/notifications/{notification_id}/read")
+def baca_notifikasi(
+    notification_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    notification = (
+        db.query(Notification)
+        .filter(
+            Notification.id_notification == notification_id,
+            Notification.id_user == current_user.id_user
+        )
+        .first()
+    )
+
+    if not notification:
+        raise HTTPException(
+            status_code=404,
+            detail="Notifikasi tidak ditemukan."
+        )
+
+    notification.status = "dibaca"
+
+    db.commit()
+
+    return {
+        "message": "Notifikasi berhasil ditandai sudah dibaca."
+    }
+
+
+@app.put("/notifications/read-all")
+def baca_semua_notifikasi(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    db.query(Notification).filter(
+        Notification.id_user == current_user.id_user,
+        Notification.status == "belum_dibaca"
+    ).update(
+        {"status": "dibaca"},
+        synchronize_session=False
+    )
+
+    db.commit()
+
+    return {
+        "message": "Semua notifikasi berhasil dibaca."
+    }
+
+
+# ==========================================
+# WEB PUSH NOTIFICATION - MYPANTRYQU
+# ==========================================
+
+@app.get("/push/public-key")
+def get_push_public_key():
+    public_key, _, _ = get_vapid_config()
+    if not public_key:
+        raise HTTPException(
+            status_code=500,
+            detail="VAPID Public Key belum dikonfigurasi."
+        )
+
+    return {
+        "publicKey": public_key
+    }
+
+
+@app.post("/push/subscribe")
+def subscribe_push(
+    payload: PushSubscriptionRequest,
+    current_user=Depends(get_current_user),
+):
+    subscription = payload.subscription
+
+    endpoint = subscription.get("endpoint")
+    keys = subscription.get("keys", {})
+
+    if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
+        raise HTTPException(
+            status_code=400,
+            detail="Data push subscription tidak lengkap."
+        )
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO public.push_subscriptions
+                    (
+                        id_user,
+                        endpoint,
+                        subscription,
+                        created_at,
+                        updated_at
+                    )
+                    VALUES
+                    (
+                        CAST(:uid AS uuid),
+                        :endpoint,
+                        CAST(:subscription AS jsonb),
+                        NOW(),
+                        NOW()
+                    )
+                    ON CONFLICT (endpoint)
+                    DO UPDATE SET
+                        id_user = EXCLUDED.id_user,
+                        subscription = EXCLUDED.subscription,
+                        updated_at = NOW()
+                """),
+                {
+                    "uid": str(current_user.id_user),
+                    "endpoint": endpoint,
+                    "subscription": json.dumps(subscription),
+                },
+            )
+
+        return {
+            "success": True,
+            "message": "Perangkat berhasil didaftarkan untuk push notification."
+        }
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal menyimpan push subscription."
+        ) from error
+
+
+@app.delete("/push/unsubscribe")
+def unsubscribe_push(
+    payload: PushUnsubscribeRequest,
+    current_user=Depends(get_current_user),
+):
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                DELETE FROM public.push_subscriptions
+                WHERE endpoint = :endpoint
+                  AND id_user = CAST(:uid AS uuid)
+                RETURNING id
+            """),
+            {
+                "endpoint": payload.endpoint,
+                "uid": str(current_user.id_user),
+            },
+        ).first()
+
+    if not result:
+        raise HTTPException(
+            status_code=404,
+            detail="Subscription perangkat tidak ditemukan."
+        )
+
+    return {
+        "success": True,
+        "message": "Push notification berhasil dinonaktifkan."
+    }
+
+
+@app.post("/push/test")
+def test_push_notification(
+    current_user=Depends(get_current_user),
+):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT id, endpoint, subscription
+                FROM public.push_subscriptions
+                WHERE id_user = CAST(:uid AS uuid)
+            """),
+            {
+                "uid": str(current_user.id_user)
+            },
+        ).mappings().all()
+
+    if not rows:
+        raise HTTPException(
+            status_code=404,
+            detail="Belum ada perangkat yang terdaftar."
+        )
+
+    success_count = 0
+    failed_count = 0
+    expired_endpoints = []
+    device_results = []
+
+    for index, row in enumerate(rows, start=1):
+        result = send_push_notification(
+            subscription=row["subscription"],
+            title="MyPantryQu berhasil terhubung! 🎉",
+            body="Push notification MyPantryQu sudah berhasil diuji.",
+            url="/",
+            tag="mypantryqu-test",
+        )
+
+        if result.get("success"):
+            success_count += 1
+
+            device_results.append({
+                "perangkat": index,
+                "success": True,
+                "status_code": result.get("status_code"),
+                "message": "Notifikasi berhasil dikirim."
+            })
+
+        else:
+            failed_count += 1
+
+            if result.get("expired"):
+                expired_endpoints.append(row["endpoint"])
+
+            error_message = str(
+                result.get("error", "Penyebab kegagalan tidak diketahui.")
+            )
+
+            # Jangan tampilkan URL subscription ke pengguna.
+            error_message = error_message.replace(
+                row["endpoint"],
+                "[endpoint disembunyikan]"
+            )
+
+            device_results.append({
+                "perangkat": index,
+                "success": False,
+                "status_code": result.get("status_code"),
+                "expired": result.get("expired", False),
+                "error": error_message
+            })
+
+    # Hapus hanya subscription yang sudah kedaluwarsa
+    if expired_endpoints:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    DELETE FROM public.push_subscriptions
+                    WHERE id_user = CAST(:uid AS uuid)
+                      AND endpoint = ANY(:endpoints)
+                """),
+                {
+                    "uid": str(current_user.id_user),
+                    "endpoints": expired_endpoints,
+                },
+            )
+
+    return {
+        "success": success_count > 0,
+        "total_perangkat": len(rows),
+        "berhasil": success_count,
+        "gagal": failed_count,
+        "detail_perangkat": device_results,
+        "message": (
+            "Push notification berhasil dikirim."
+            if success_count > 0
+            else "Push notification gagal dikirim ke seluruh perangkat."
+        ),
+    }

@@ -1,4 +1,3 @@
-
 from sqlalchemy.orm import Session
 from models import FoodItem
 from schemas import FoodItemCreate
@@ -12,6 +11,10 @@ from models import Admin
 from schemas import AdminCreate
 from models import User
 from schemas import UserCreate
+from models import StorageLocation
+from schemas import StorageLocationCreate
+from models import JenisBahan
+from schemas import JenisBahanCreate
 
 
 # CREATE - Menambahkan data makanan
@@ -63,10 +66,6 @@ def delete_food_item(db: Session, db_food: FoodItem):
     db.commit()
 
     return True
-
-
-from models import StorageLocation
-from schemas import StorageLocationCreate
 
 
 # CREATE - Menambahkan lokasi penyimpanan
@@ -347,12 +346,8 @@ def delete_user(db: Session, db_user: User):
 
     return True
 
+
 # CRUD - Master Jenis Bahan
-
-from models import JenisBahan
-from schemas import JenisBahanCreate
-
-
 def get_jenis_bahan(db: Session):
     return db.query(JenisBahan).order_by(JenisBahan.nama_jenis.asc()).all()
 
@@ -386,4 +381,35 @@ def update_jenis_bahan(db: Session, bahan: JenisBahan, data: JenisBahanCreate):
 def delete_jenis_bahan(db: Session, bahan: JenisBahan):
     db.delete(bahan)
     db.commit()
+    return True
+
+
+# UPDATE - Menandai satu notifikasi sudah dibaca
+def mark_notification_as_read(
+    db: Session,
+    db_notification: Notification
+):
+    db_notification.status = "dibaca"
+
+    db.commit()
+    db.refresh(db_notification)
+
+    return db_notification
+
+
+# UPDATE - Menandai seluruh notifikasi milik user
+def mark_all_notifications_as_read(
+    db: Session,
+    user_id
+):
+    db.query(Notification).filter(
+        Notification.id_user == user_id,
+        Notification.status == "belum_dibaca"
+    ).update(
+        {"status": "dibaca"},
+        synchronize_session=False
+    )
+
+    db.commit()
+
     return True
