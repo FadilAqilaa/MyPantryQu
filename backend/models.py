@@ -42,9 +42,15 @@ class FoodItem(Base):
     id_food_item = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     nama = Column(String(100), nullable=False)
     jumlah = Column(Integer, nullable=False)
+    tanggal_pembelian = Column(Date, nullable=True)
     tanggal_kadaluwarsa = Column(Date, nullable=False)
     id_user = Column(UUID(as_uuid=True), ForeignKey("users.id_user"), nullable=False)
     id_location = Column(UUID(as_uuid=True), ForeignKey("storage_locations.id_location"), nullable=False)
+    id_jenis_bahan = Column(
+    UUID(as_uuid=True),
+    ForeignKey("jenis_bahan.id_jenis_bahan"),
+    nullable=True
+)
     foto_url = Column(Text, nullable=True)
 
 
@@ -79,3 +85,21 @@ class Notification(Base):
     tanggal = Column(Date, nullable=False)
     status = Column(String(30), nullable=False)
     id_user = Column(UUID(as_uuid=True), ForeignKey("users.id_user"), nullable=False)
+
+# 8. Model Jenis Bahan
+class JenisBahan(Base):
+    __tablename__ = "jenis_bahan"
+
+    id_jenis_bahan = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+    nama_jenis = Column(String(100), nullable=False, unique=True)
+    kategori = Column(String(50), nullable=True)
+    masa_simpan_hari = Column(Integer, nullable=False)
+    id_admin = Column(
+        UUID(as_uuid=True),
+        ForeignKey("admins.id_admin"),
+        nullable=False
+    )

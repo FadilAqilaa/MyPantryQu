@@ -1,6 +1,5 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
-
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -15,6 +14,11 @@ from crud import (
     update_food_item,
     delete_food_item,
     get_storage_locations,
+    get_jenis_bahan,
+    get_jenis_bahan_by_id,
+    create_jenis_bahan,
+    update_jenis_bahan,
+    delete_jenis_bahan,
 )
 from schemas import FoodItemCreate
 
@@ -26,7 +30,11 @@ from auth_service import (
     get_current_admin,
 )
 from database import get_db, engine
-from schemas import RegisterRequest, LoginRequest
+from schemas import (
+    RegisterRequest,
+    LoginRequest,
+    JenisBahanCreate,
+)
 
 ADMIN_ID_DEFAULT = "765e677d-9017-4734-bdd6-1c50bce6e6f5"
 
@@ -216,6 +224,7 @@ def daftar_lokasi_penyimpanan(db: Session = Depends(get_db)):
 
 
 # --- FR-01: CRUD Makanan ---
+
 @app.get("/food-items")
 def daftar_makanan(
     db: Session = Depends(get_db),
@@ -230,9 +239,13 @@ def daftar_makanan(
                 "id_food_item": str(f.id_food_item),
                 "nama": f.nama,
                 "jumlah": f.jumlah,
+                "tanggal_pembelian": f.tanggal_pembelian,
                 "tanggal_kadaluwarsa": f.tanggal_kadaluwarsa,
                 "id_user": str(f.id_user),
                 "id_location": str(f.id_location),
+                "id_jenis_bahan": (
+                    str(f.id_jenis_bahan) if f.id_jenis_bahan else None
+                ),
                 "foto_url": f.foto_url,
             }
             for f in foods
@@ -261,6 +274,32 @@ def detail_makanan(
         "foto_url": food.foto_url,
     }
 
+def hitung_tanggal_kadaluwarsa(db: Session, payload: FoodItemCreate):
+    if payload.id_jenis_bahan:
+        jenis = get_jenis_bahan_by_id(db, payload.id_jenis_bahan)
+
+        if not jenis:
+            raise HTTPException(
+                status_code=404,
+                detail="Jenis bahan tidak ditemukan."
+            )
+
+        if not payload.tanggal_pembelian:
+            raise HTTPException(
+                status_code=400,
+                detail="Tanggal pembelian wajib diisi."
+            )
+
+        tanggal_kadaluwarsa = (
+            payload.tanggal_pembelian
+            + timedelta(days=jenis.masa_simpan_hari)
+        )
+
+        return payload.model_copy(
+            update={"tanggal_kadaluwarsa": tanggal_kadaluwarsa}
+        )
+
+    return payload
 
 @app.post("/food-items", status_code=201)
 def tambah_makanan(
@@ -268,7 +307,12 @@ def tambah_makanan(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    food_data = payload.model_copy(update={"id_user": current_user.id_user})
+    food_data = hitung_tanggal_kadaluwarsa(db, payload)
+
+    food_data = food_data.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+
     food = create_food_item(db, food_data)
 
     return {
@@ -276,7 +320,6 @@ def tambah_makanan(
         "id_food_item": str(food.id_food_item),
         "nama": food.nama,
     }
-
 
 @app.put("/food-items/{food_id}")
 def ubah_makanan(
@@ -290,14 +333,18 @@ def ubah_makanan(
     if not food:
         raise HTTPException(status_code=404, detail="Makanan tidak ditemukan.")
 
-    food_data = payload.model_copy(update={"id_user": current_user.id_user})
+    food_data = hitung_tanggal_kadaluwarsa(db, payload)
+
+    food_data = food_data.model_copy(
+        update={"id_user": current_user.id_user}
+    )
+
     updated = update_food_item(db, food, food_data)
 
     return {
         "message": "Makanan berhasil diperbarui.",
         "nama": updated.nama,
     }
-
 
 @app.delete("/food-items/{food_id}")
 def hapus_makanan(
@@ -659,3 +706,64 @@ def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
             .all()
         )
     return {"total": len(rows), "data": [dict(r) for r in rows]}
+
+# ==========================================
+# FR-08: MASTER JENIS BAHAN (ADMIN)
+# ==========================================
+
+@app.get("/admin/jenis-bahan")
+def daftar_jenis_bahan(
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    return get_jenis_bahan(db)
+
+
+@app.post("/admin/jenis-bahan", status_code=201)
+def tambah_jenis_bahan(
+    data: JenisBahanCreate,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return create_jenis_bahan(db, data, current_admin.id_admin)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Gagal menambahkan jenis bahan. Nama mungkin sudah digunakan."
+        )
+
+
+@app.put("/admin/jenis-bahan/{jenis_id}")
+def ubah_jenis_bahan(
+    jenis_id: str,
+    data: JenisBahanCreate,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    bahan = get_jenis_bahan_by_id(db, jenis_id)
+
+    if not bahan:
+        raise HTTPException(status_code=404, detail="Jenis bahan tidak ditemukan.")
+
+    try:
+        return update_jenis_bahan(db, bahan, data)
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Gagal mengubah jenis bahan.")
+
+
+@app.delete("/admin/jenis-bahan/{jenis_id}")
+def hapus_jenis_bahan(
+    jenis_id: str,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    bahan = get_jenis_bahan_by_id(db, jenis_id)
+
+    if not bahan:
+        raise HTTPException(status_code=404, detail="Jenis bahan tidak ditemukan.")
+
+    delete_jenis_bahan(db, bahan)
+    return {"message": "Jenis bahan berhasil dihapus."}
