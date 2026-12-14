@@ -250,17 +250,17 @@ export default function App() {
   const [notifError, setNotifError] = useState('');
 
   // ==========================================
-// STATE PUSH NOTIFICATION
-// ==========================================
+  // STATE PUSH NOTIFICATION
+  // ==========================================
 
-const [pushSupported] = useState(() => isPushSupported());
+  const [pushSupported] = useState(() => isPushSupported());
 
-const [pushPermission, setPushPermission] = useState(
-  () =>
-    typeof Notification !== 'undefined'
-      ? Notification.permission
-      : 'default'
-);
+  const [pushPermission, setPushPermission] = useState(
+    () =>
+      typeof Notification !== 'undefined'
+        ? Notification.permission
+        : 'default'
+  );
 
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushLoading, setPushLoading] = useState(false);
@@ -436,133 +436,132 @@ const [pushPermission, setPushPermission] = useState(
     }
   };
 
-
   // ==========================================
-// AKTIFKAN PUSH NOTIFICATION
-// ==========================================
+  // AKTIFKAN PUSH NOTIFICATION
+  // ==========================================
 
-const handleEnablePush = async () => {
-  if (!user?.access_token || user?.role === 'admin') {
-    setPushError('Silakan login sebagai pengguna terlebih dahulu.');
-    return;
-  }
+  const handleEnablePush = async () => {
+    if (!user?.access_token || user?.role === 'admin') {
+      setPushError('Silakan login sebagai pengguna terlebih dahulu.');
+      return;
+    }
 
-  setPushLoading(true);
-  setPushError('');
+    setPushLoading(true);
+    setPushError('');
 
-  try {
-    const result = await subscribePush(user.access_token);
-
-    setPushSubscribed(true);
-    setPushPermission(Notification.permission);
-
-    window.alert(
-      result.message || 'Notifikasi perangkat berhasil diaktifkan!'
-    );
-  } catch (error) {
-    console.error('Gagal mengaktifkan push:', error);
-    setPushError(error.message || 'Gagal mengaktifkan notifikasi.');
-  } finally {
-    setPushLoading(false);
-  }
-};
-
-// ==========================================
-// NONAKTIFKAN PUSH NOTIFICATION
-// ==========================================
-
-const handleDisablePush = async () => {
-  if (!user?.access_token) return;
-
-  setPushLoading(true);
-  setPushError('');
-
-  try {
-    await unsubscribePush(user.access_token);
-
-    setPushSubscribed(false);
-    setPushPermission(Notification.permission);
-
-    window.alert('Notifikasi perangkat berhasil dinonaktifkan.');
-  } catch (error) {
-    console.error('Gagal menonaktifkan push:', error);
-    setPushError(error.message || 'Gagal menonaktifkan notifikasi.');
-  } finally {
-    setPushLoading(false);
-  }
-};
-
-// ==========================================
-// TES PUSH NOTIFICATION
-// ==========================================
-
-const handleTestPush = async () => {
-  if (!user?.access_token) return;
-
-  setPushLoading(true);
-  setPushError('');
-
-  try {
-    const result = await sendTestPush(user.access_token);
-
-    window.alert(
-      `${result.message}\nBerhasil: ${result.berhasil}\nGagal: ${result.gagal}`
-    );
-  } catch (error) {
-    console.error('Tes push gagal:', error);
-    setPushError(error.message || 'Gagal mengirim notifikasi percobaan.');
-  } finally {
-    setPushLoading(false);
-  }
-};
-
-// ==========================================
-// PERIKSA SUBSCRIPTION PERANGKAT
-// ==========================================
-
-useEffect(() => {
-  if (!user?.access_token || user?.role === 'admin') {
-    setPushSubscribed(false);
-    return;
-  }
-
-  let cancelled = false;
-
-  const checkSubscription = async () => {
     try {
-      if (!('serviceWorker' in navigator)) return;
+      const result = await subscribePush(user.access_token);
 
-      const registration =
-        await navigator.serviceWorker.getRegistration('/');
+      setPushSubscribed(true);
+      setPushPermission(Notification.permission);
 
-      if (!registration) {
-        if (!cancelled) setPushSubscribed(false);
-        return;
-      }
-
-      const subscription =
-        await registration.pushManager.getSubscription();
-
-      if (!cancelled) {
-        setPushSubscribed(Boolean(subscription));
-
-        setPushPermission(
-          typeof Notification !== 'undefined'
-            ? Notification.permission
-            : 'default'
-        );
-      }
+      window.alert(
+        result.message || 'Notifikasi perangkat berhasil diaktifkan!'
+      );
     } catch (error) {
-      console.error('Gagal memeriksa subscription:', error);
+      console.error('Gagal mengaktifkan push:', error);
+      setPushError(error.message || 'Gagal mengaktifkan notifikasi.');
+    } finally {
+      setPushLoading(false);
     }
   };
 
-  checkSubscription();
+  // ==========================================
+  // NONAKTIFKAN PUSH NOTIFICATION
+  // ==========================================
 
-  return () => {
-    cancelled = true;
+  const handleDisablePush = async () => {
+    if (!user?.access_token) return;
+
+    setPushLoading(true);
+    setPushError('');
+
+    try {
+      await unsubscribePush(user.access_token);
+
+      setPushSubscribed(false);
+      setPushPermission(Notification.permission);
+
+      window.alert('Notifikasi perangkat berhasil dinonaktifkan.');
+    } catch (error) {
+      console.error('Gagal menonaktifkan push:', error);
+      setPushError(error.message || 'Gagal menonaktifkan notifikasi.');
+    } finally {
+      setPushLoading(false);
+    }
   };
-}, [user?.access_token, user?.role]);
+
+  // ==========================================
+  // TES PUSH NOTIFICATION
+  // ==========================================
+
+  const handleTestPush = async () => {
+    if (!user?.access_token) return;
+
+    setPushLoading(true);
+    setPushError('');
+
+    try {
+      const result = await sendTestPush(user.access_token);
+
+      window.alert(
+        `${result.message}\nBerhasil: ${result.berhasil}\nGagal: ${result.gagal}`
+      );
+    } catch (error) {
+      console.error('Tes push gagal:', error);
+      setPushError(error.message || 'Gagal mengirim notifikasi percobaan.');
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  // ==========================================
+  // PERIKSA SUBSCRIPTION PERANGKAT
+  // ==========================================
+
+  useEffect(() => {
+    if (!user?.access_token || user?.role === 'admin') {
+      setPushSubscribed(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const checkSubscription = async () => {
+      try {
+        if (!('serviceWorker' in navigator)) return;
+
+        const registration =
+          await navigator.serviceWorker.getRegistration('/');
+
+        if (!registration) {
+          if (!cancelled) setPushSubscribed(false);
+          return;
+        }
+
+        const subscription =
+          await registration.pushManager.getSubscription();
+
+        if (!cancelled) {
+          setPushSubscribed(Boolean(subscription));
+
+          setPushPermission(
+            typeof Notification !== 'undefined'
+              ? Notification.permission
+              : 'default'
+          );
+        }
+      } catch (error) {
+        console.error('Gagal memeriksa subscription:', error);
+      }
+    };
+
+    checkSubscription();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.access_token, user?.role]);
 
   // ==========================================
   // SPLASH SCREEN
@@ -1428,33 +1427,32 @@ useEffect(() => {
         {/* NOTIFICATION MODAL */}
         {/* ================================== */}
 
-        
-<NotificationModal
-  isOpen={isNotifOpen}
-  onClose={() => setIsNotifOpen(false)}
+        <NotificationModal
+          isOpen={isNotifOpen}
+          onClose={() => setIsNotifOpen(false)}
 
-  notifications={notifications}
-  loading={isNotifLoading}
-  error={notifError}
+          notifications={notifications}
+          loading={isNotifLoading}
+          error={notifError}
 
-  notifEnabled={
-    user?.notifKedaluwarsa ?? true
-  }
+          notifEnabled={
+            user?.notifKedaluwarsa ?? true
+          }
 
-  onMarkRead={handleMarkNotificationRead}
-  onMarkAllRead={handleMarkAllNotificationsRead}
-  onRefresh={fetchNotifications}
+          onMarkRead={handleMarkNotificationRead}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onRefresh={fetchNotifications}
 
-  pushSupported={pushSupported}
-  pushPermission={pushPermission}
-  pushSubscribed={pushSubscribed}
-  pushLoading={pushLoading}
-  pushError={pushError}
+          pushSupported={pushSupported}
+          pushPermission={pushPermission}
+          pushSubscribed={pushSubscribed}
+          pushLoading={pushLoading}
+          pushError={pushError}
 
-  onEnablePush={handleEnablePush}
-  onDisablePush={handleDisablePush}
-  onTestPush={handleTestPush}
-/>
+          onEnablePush={handleEnablePush}
+          onDisablePush={handleDisablePush}
+          onTestPush={handleTestPush}
+        />
 
         {/* ================================== */}
         {/* RESEP ANDALAN */}

@@ -1,5 +1,4 @@
-
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -36,6 +35,19 @@ export default function NotificationModal({
   onDisablePush,
   onTestPush,
 }) {
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const unreadCount = notifications.filter(
@@ -153,11 +165,11 @@ export default function NotificationModal({
 
   return (
     <div className="fixed inset-0 bg-[#F8F9F8] z-50 overflow-y-auto max-w-md mx-auto px-5 py-6 animate-sheet-up">
-
       {/* HEADER */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={onClose}
             className="p-2 -ml-2 rounded-full hover:bg-gray-200 text-gray-800"
           >
@@ -209,14 +221,11 @@ export default function NotificationModal({
 
         {!pushSupported ? (
           <div className="bg-yellow-50 text-yellow-800 rounded-xl p-3 text-xs">
-            Browser ini belum mendukung Push Notification
-            atau Service Worker.
+            Browser ini belum mendukung Push Notification atau Service Worker.
           </div>
         ) : pushPermission === 'denied' ? (
           <div className="bg-yellow-50 text-yellow-800 rounded-xl p-3 text-xs leading-relaxed">
-            Izin notifikasi diblokir oleh browser. Silakan
-            buka pengaturan situs di browser dan izinkan
-            notifikasi untuk MyPantryQu.
+            Izin notifikasi diblokir oleh browser. Silakan buka pengaturan situs di browser dan izinkan notifikasi untuk MyPantryQu.
           </div>
         ) : (
           <>
@@ -235,9 +244,7 @@ export default function NotificationModal({
 
               <span
                 className={`text-xs font-bold ${
-                  pushSubscribed
-                    ? 'text-green-700'
-                    : 'text-gray-500'
+                  pushSubscribed ? 'text-green-700' : 'text-gray-500'
                 }`}
               >
                 {pushSubscribed ? 'Aktif' : 'Belum aktif'}
@@ -257,9 +264,7 @@ export default function NotificationModal({
                   <BellRing size={17} />
                 )}
 
-                {pushLoading
-                  ? 'Mengaktifkan...'
-                  : 'Aktifkan Notifikasi'}
+                {pushLoading ? 'Mengaktifkan...' : 'Aktifkan Notifikasi'}
               </button>
             ) : (
               <div className="space-y-2">
@@ -299,17 +304,14 @@ export default function NotificationModal({
         )}
 
         <p className="text-[11px] text-gray-400 mt-3 leading-relaxed">
-          Push notification membutuhkan izin browser dan
-          koneksi internet. Pengingat otomatis akan aktif
-          setelah sistem penjadwalan backend dihubungkan.
+          Push notification membutuhkan izin browser dan koneksi internet. Pengingat otomatis akan aktif setelah sistem penjadwalan backend dihubungkan.
         </p>
       </section>
 
       {/* STATUS PREFERENSI */}
       {!notifEnabled && (
         <div className="bg-yellow-100 text-yellow-800 p-4 rounded-2xl text-xs leading-relaxed mb-5">
-          Pengingat kedaluwarsa sedang dinonaktifkan.
-          Riwayat notifikasi tetap dapat dilihat.
+          Pengingat kedaluwarsa sedang dinonaktifkan. Riwayat notifikasi tetap dapat dilihat.
         </div>
       )}
 
@@ -323,6 +325,7 @@ export default function NotificationModal({
           <p className="text-xs mt-1">{error}</p>
 
           <button
+            type="button"
             onClick={onRefresh}
             className="text-xs font-bold underline mt-2"
           >
@@ -371,8 +374,7 @@ export default function NotificationModal({
           </h2>
 
           <p className="text-xs text-gray-500 mt-2 leading-relaxed">
-            Kami akan menampilkan pengingat ketika bahan
-            makanan mendekati tanggal kedaluwarsa.
+            Kami akan menampilkan pengingat ketika bahan makanan mendekati tanggal kedaluwarsa.
           </p>
         </div>
       )}

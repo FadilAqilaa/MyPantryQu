@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Leaf, Check, Lock, User, Eye, EyeOff, ArrowRight } from 'lucide-react';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+const DEFAULT_API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
+const DEFAULT_LOCATION_ID = 'd9162426-e92a-4d60-b435-dd96042d0ed3';
 const STORAGE_KEY = 'mypantryq_registered_users';
 export const SESSION_STORAGE_KEY = 'mypantryq_active_session';
 
@@ -13,7 +14,15 @@ const DEFAULT_ACCOUNTS = [
   },
 ];
 
-export default function LoginPage({ onLogin }) {
+export default function LoginPage({
+  onLogin,
+  onLoginSuccess,
+  apiUrl,
+  fallbackLocationId,
+}) {
+  const activeApiUrl = apiUrl || DEFAULT_API_URL;
+  const activeLocationId = fallbackLocationId || DEFAULT_LOCATION_ID;
+
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [nama, setNama] = useState('');
   const [username, setUsername] = useState('');
@@ -33,9 +42,32 @@ export default function LoginPage({ onLogin }) {
     }
   };
 
+  const saveLocalAccount = (newAccount) => {
+    try {
+      const current = getSavedAccounts();
+      const filtered = current.filter(
+        (acc) => acc.username.toLowerCase() !== newAccount.username.toLowerCase()
+      );
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...filtered, newAccount]));
+    } catch {
+      // Abaikan error penyimpanan lokal jika storage diblokir browser
+    }
+  };
+
   const completeLogin = (userPayload) => {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(userPayload));
-    onLogin(userPayload);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(userPayload));
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(userPayload));
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+
+    if (typeof onLogin === 'function') {
+      onLogin(userPayload);
+    }
+    if (typeof onLoginSuccess === 'function') {
+      onLoginSuccess(userPayload);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -71,78 +103,110 @@ export default function LoginPage({ onLogin }) {
 
     try {
       if (isRegisterMode) {
-        // 1. Register ke Backend FastAPI
-        const regRes = await fetch(`${API_URL}/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            nama: cleanNama,
-            username: cleanUsername,
-            password: cleanPassword,
-          }),
-        });
+        try {
+          // 1. Register ke Backend FastAPI
+          const regRes = await fetch(`${activeApiUrl}/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nama: cleanNama,
+              username: cleanUsername,
+              password: cleanPassword,
+              location_id: activeLocationId,
+            }),
+          });
 
-        const regData = await regRes.json().catch(() => ({}));
-        if (!regRes.ok) {
-          throw new Error(regData.detail || 'Gagal mendaftar akun baru.');
-        }
+          const regData = await regRes.json().catch(() => ({}));
+          if (!regRes.ok) {
+            throw new Error(regData.detail || 'Gagal mendaftar akun baru.');
+          }
 
-        // 2. Langsung login otomatis setelah register untuk mendapatkan access_token
-        const loginRes = await fetch(`${API_URL}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: cleanUsername,
-            password: cleanPassword,
-          }),
-        });
+          // 2. Langsung login otomatis setelah register untuk mendapatkan access_token
+          const loginRes = await fetch(`${activeApiUrl}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: cleanUsername,
+              password: cleanPassword,
+            }),
+          });
 
-        const loginData = await loginRes.json().catch(() => ({}));
-        if (loginRes.ok && loginData.access_token) {
-          completeLogin({
-            id_user: loginData.user?.id || regData.user?.id_user,
+          const loginData = await loginRes.json().catch(() => ({}));
+          const payload = {
+            id_user: loginData.user?.id || regData.user?.id_user || Date.now(),
             nama: loginData.user?.nama || cleanNama,
             username: loginData.user?.username || cleanUsername,
             role: loginData.user?.role || 'user',
-            access_token: loginData.access_token,
+            access_token: loginData.access_token || null,
+          };
+
+          saveLocalAccount({
+            username: cleanUsername,
+            password: cleanPassword,
+            nama: payload.nama,
+            role: payload.role,
+          });
+          completeLogin(payload);
+          return;
+        } catch (apiErr) {
+          // Jika server backend sedang tidak merespons / gagal jaringan, simpan akun lokal agar tetap bisa masuk
+          const isNetworkError =
+            apiErr instanceof TypeError ||
+            /fetch|network|failed to fetch|load failed/i.test(apiErr?.message || '');
+
+          if (!isNetworkError) {
+            throw apiErr;
+          }
+
+          const localUser = {
+            id_user: Date.now(),
+            nama: cleanNama,
+            username: cleanUsername,
+            role: 'user',
+            access_token: null,
+          };
+          saveLocalAccount({
+            username: cleanUsername,
+            password: cleanPassword,
+            nama: cleanNama,
+            role: 'user',
+          });
+          completeLogin(localUser);
+          return;
+        }
+      }
+
+      // Mode Login ke Backend FastAPI
+      let backendErrorDetail = '';
+      try {
+        const res = await fetch(`${activeApiUrl}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: cleanUsername,
+            password: cleanPassword,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok && data.access_token) {
+          completeLogin({
+            id_user: data.user?.id,
+            nama: data.user?.nama || cleanUsername,
+            username: data.user?.username || cleanUsername,
+            role: data.user?.role || 'user',
+            access_token: data.access_token,
           });
           return;
         }
 
-        completeLogin({
-          id_user: regData.user?.id_user,
-          nama: cleanNama,
-          username: cleanUsername,
-          role: 'user',
-          access_token: null,
-        });
-        return;
+        backendErrorDetail = data.detail || '';
+      } catch {
+        // Lanjut cek akun lokal jika request ke backend gagal
       }
 
-      // Mode Login ke Backend FastAPI
-      const res = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: cleanUsername,
-          password: cleanPassword,
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (res.ok && data.access_token) {
-        completeLogin({
-          id_user: data.user?.id,
-          nama: data.user?.nama || cleanUsername,
-          username: data.user?.username || cleanUsername,
-          role: data.user?.role || 'user',
-          access_token: data.access_token,
-        });
-        return;
-      }
-
-      // Fallback cek akun demo lokal (misal kelompok6) jika belum ada di DB
+      // Cek akun demo atau akun yang tersimpan di lokal
       const accounts = getSavedAccounts();
       const localMatch = accounts.find(
         (acc) =>
@@ -152,15 +216,16 @@ export default function LoginPage({ onLogin }) {
 
       if (localMatch) {
         completeLogin({
-          nama: localMatch.username,
+          id_user: localMatch.id_user || Date.now(),
+          nama: localMatch.nama || localMatch.username,
           username: localMatch.username,
-          role: localMatch.role,
+          role: localMatch.role || 'user',
           access_token: null,
         });
         return;
       }
 
-      throw new Error(data.detail || 'Username atau kata sandi salah.');
+      throw new Error(backendErrorDetail || 'Username atau kata sandi salah.');
     } catch (err) {
       setErrorMsg(err.message || 'Terjadi kesalahan koneksi ke server.');
     } finally {

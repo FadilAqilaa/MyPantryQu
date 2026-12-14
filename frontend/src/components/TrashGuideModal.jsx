@@ -2,10 +2,25 @@ import React, { useState, useEffect, useCallback } from 'react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
 
-export default function TrashGuideModal({ item, onConfirm, onCancel }) {
+export default function TrashGuideModal({
+  isOpen = true,
+  item,
+  onConfirm,
+  onCancel,
+  onClose,
+}) {
   const [guides, setGuides] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const handleClose = useCallback(() => {
+    if (typeof onClose === 'function') {
+      onClose();
+    }
+    if (typeof onCancel === 'function') {
+      onCancel();
+    }
+  }, [onClose, onCancel]);
 
   const fetchWasteGuides = useCallback(async () => {
     setLoading(true);
@@ -25,25 +40,26 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
   }, []);
 
   useEffect(() => {
-    if (!item) return;
+    if (!isOpen) return;
     fetchWasteGuides();
-  }, [item, fetchWasteGuides]);
+  }, [isOpen, fetchWasteGuides]);
 
   useEffect(() => {
-    if (!item) return;
+    if (!isOpen) return;
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        onCancel?.();
+        handleClose();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [item, onCancel]);
+  }, [isOpen, handleClose]);
 
-  if (!item) return null;
+  if (!isOpen) return null;
 
+  const targetName = (item?.nama || 'bahan makanan').toLowerCase();
   const organikGuide = guides.find(
     (g) =>
       (g.jenis_sampah || '').toLowerCase().includes('organik') &&
@@ -58,7 +74,7 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
 
   return (
     <div
-      onClick={() => onCancel?.()}
+      onClick={handleClose}
       className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto"
     >
       <div
@@ -66,15 +82,19 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
         className="bg-white w-full rounded-t-3xl p-6 shadow-2xl animate-sheet-up max-h-[85vh] overflow-y-auto"
       >
         <h2 className="text-xl font-bold text-gray-900">
-          Buang {item.nama.toLowerCase()}?
+          {item ? `Buang ${targetName}?` : 'Panduan Pemilahan Sampah'}
         </h2>
         <div className="flex items-center gap-2 mt-1 mb-4">
           <span className="text-xs text-gray-500">
-            {item.nama} · {item.jumlah} ·
+            {item
+              ? `${item.nama} · ${item.jumlah} ·`
+              : 'Panduan memilah sisa bahan dapur dengan aman'}
           </span>
-          <span className="bg-[#FADBD8] text-[#A93226] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
-            {item.sisaHari < 1 ? '× Kedaluwarsa' : 'Sisa stok'}
-          </span>
+          {item && (
+            <span className="bg-[#FADBD8] text-[#A93226] text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+              {item.sisaHari < 1 ? '× Kedaluwarsa' : 'Sisa stok'}
+            </span>
+          )}
         </div>
 
         {loading && (
@@ -102,7 +122,7 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
             <p className="text-[11px] text-gray-700 leading-relaxed">
               {organikGuide?.intruksi ||
                 organikGuide?.instruksi ||
-                `Sisa ${item.nama.toLowerCase()} masuk tempat sampah hijau atau kompos.`}
+                `Sisa ${targetName} masuk tempat sampah hijau atau kompos.`}
             </p>
           </div>
 
@@ -138,20 +158,22 @@ export default function TrashGuideModal({ item, onConfirm, onCancel }) {
           Tidak apa-apa, ini hal yang wajar. Memilah dengan benar tetap membantu lingkungan.
         </p>
 
-        <button
-          type="button"
-          onClick={() => onConfirm(item)}
-          className="w-full bg-[#2D7A53] hover:bg-[#246343] text-white font-semibold py-3.5 rounded-xl text-sm transition-colors shadow-sm"
-        >
-          Konfirmasi Buang
-        </button>
+        {item && typeof onConfirm === 'function' && (
+          <button
+            type="button"
+            onClick={() => onConfirm(item)}
+            className="w-full bg-[#2D7A53] hover:bg-[#246343] text-white font-semibold py-3.5 rounded-xl text-sm transition-colors shadow-sm"
+          >
+            Konfirmasi Buang
+          </button>
+        )}
 
         <button
           type="button"
-          onClick={onCancel}
+          onClick={handleClose}
           className="w-full text-[#2D7A53] font-semibold py-3 text-sm mt-1 hover:underline"
         >
-          Batal
+          {item ? 'Batal' : 'Tutup'}
         </button>
       </div>
     </div>

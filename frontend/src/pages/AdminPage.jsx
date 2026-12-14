@@ -118,17 +118,25 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
   const handleAddStandard = (e) => {
     e.preventDefault();
-    if (!newJenis.trim() || !newMasaSimpan.trim()) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    const cleanJenis = newJenis.trim();
+    const cleanMasa = newMasaSimpan.trim();
+    if (!cleanJenis || !cleanMasa) {
+      setErrorMsg('Nama bahan dan masa simpan wajib diisi.');
+      return;
+    }
+
     setFoodStandards((prev) => [
       ...prev,
       {
         id: Date.now(),
-        jenis: newJenis.trim(),
+        jenis: cleanJenis,
         kategori: newKategori,
-        masaSimpan: newMasaSimpan.trim(),
+        masaSimpan: cleanMasa,
       },
     ]);
-    setSuccessMsg(`Jenis bahan "${newJenis.trim()}" berhasil ditambahkan.`);
+    setSuccessMsg(`Jenis bahan "${cleanJenis}" berhasil ditambahkan.`);
     setNewJenis('');
     setNewMasaSimpan('');
   };
@@ -139,23 +147,32 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
   const handleAddAdminRecipe = async (e) => {
     e.preventDefault();
-    if (!resepNama.trim() || !resepBahan.trim()) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanNama = resepNama.trim();
+    const cleanBahan = resepBahan.trim();
+    const cleanLangkah = resepLangkah.trim();
+
+    if (!cleanNama || !cleanBahan) {
+      setErrorMsg('Nama resep dan bahan utama wajib diisi.');
+      return;
+    }
+
     if (!hasAdminToken) {
       setErrorMsg('Token admin diperlukan untuk menyimpan resep bawaan ke database.');
       return;
     }
 
     setIsLoading(true);
-    setErrorMsg('');
-    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/admin/recipes`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
-          nama_resep: resepNama.trim(),
-          bahan: resepBahan.trim(),
-          langkah_pembuatan: resepLangkah.trim() || null,
+          nama_resep: cleanNama,
+          bahan: cleanBahan,
+          langkah_pembuatan: cleanLangkah || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -163,7 +180,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
       if (data.data) {
         setAdminRecipes((prev) => [data.data, ...prev]);
       }
-      setSuccessMsg(`Resep "${resepNama.trim()}" berhasil ditambahkan!`);
+      setSuccessMsg(`Resep "${cleanNama}" berhasil ditambahkan!`);
       setResepNama('');
       setResepBahan('');
       setResepLangkah('');
@@ -194,22 +211,28 @@ export default function AdminPage({ user, onBackToUserApp }) {
 
   const handleAddWasteGuide = async (e) => {
     e.preventDefault();
-    if (!intruksiSampah.trim()) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleanInstruksi = intruksiSampah.trim();
+    if (!cleanInstruksi) {
+      setErrorMsg('Instruksi pemilahan sampah wajib diisi.');
+      return;
+    }
+
     if (!hasAdminToken) {
       setErrorMsg('Login menggunakan akun admin database (username: admin) untuk menambah panduan sampah.');
       return;
     }
 
     setIsLoading(true);
-    setErrorMsg('');
-    setSuccessMsg('');
     try {
       const res = await fetch(`${API_URL}/waste-guides`, {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
           jenis_sampah: jenisSampah,
-          intruksi: intruksiSampah.trim(),
+          intruksi: cleanInstruksi,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -272,6 +295,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
             {sidebarItems.map((menu) => (
               <button
                 key={menu.id}
+                type="button"
                 onClick={() => setActiveMenu(menu.id)}
                 className={`w-full text-left px-4 py-2.5 rounded-full text-xs font-semibold transition-colors ${
                   activeMenu === menu.id
@@ -286,6 +310,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
         </div>
 
         <button
+          type="button"
           onClick={onBackToUserApp}
           className="mt-8 flex items-center gap-2 text-xs font-semibold text-[#2D7A53] hover:underline"
         >
@@ -384,6 +409,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
                       <td className="py-4 px-6 text-gray-700">{row.masaSimpan}</td>
                       <td className="py-4 px-6 text-xs font-semibold">
                         <button
+                          type="button"
                           onClick={() => handleDeleteStandard(row.id)}
                           className="text-[#A93226] hover:underline"
                         >
@@ -459,6 +485,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
                       <p className="text-xs text-gray-500 mt-0.5">Bahan: {r.bahan}</p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleDeleteAdminRecipe(r.id_recipe)}
                       className="text-red-600 hover:bg-red-50 p-2 rounded-lg"
                       title="Hapus Resep"
@@ -530,6 +557,7 @@ export default function AdminPage({ user, onBackToUserApp }) {
                     </div>
                     {hasAdminToken && (
                       <button
+                        type="button"
                         onClick={() => handleDeleteWasteGuide(g.id_waste_guide)}
                         className="text-red-600 hover:bg-red-50 p-2 rounded-lg"
                         title="Hapus Panduan"
