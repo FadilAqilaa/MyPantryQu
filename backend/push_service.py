@@ -5,7 +5,7 @@ import base64
 
 from dotenv import load_dotenv
 from pywebpush import webpush, WebPushException
-
+from py_vapid import Vapid
 from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
 )
@@ -104,6 +104,8 @@ def send_push_notification(
     try:
         public_key, private_key, subject = validate_vapid_config()
 
+        vapid_client = Vapid.from_pem(private_key.encode("utf-8"))
+
         payload = {
             "title": title,
             "body": body,
@@ -114,7 +116,7 @@ def send_push_notification(
         response = webpush(
             subscription_info=subscription,
             data=json.dumps(payload),
-            vapid_private_key=private_key,
+            vapid_private_key=vapid_client,
             vapid_claims={
                 "sub": subject,
             },
