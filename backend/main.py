@@ -894,6 +894,26 @@ def daftar_pengguna_admin(current_admin: Admin = Depends(get_current_admin)):
         )
     return {"total": len(rows), "data": [dict(r) for r in rows]}
 
+# ==========================================
+# FR-08: MASTER JENIS BAHAN (USER & ADMIN)
+# ==========================================
+
+@app.get("/jenis-bahan")
+def daftar_jenis_bahan_publik(
+    db: Session = Depends(get_db),
+):
+    items = get_jenis_bahan(db)
+    return {
+        "total": len(items),
+        "data": [
+            {
+                "id_jenis_bahan": str(item.id_jenis_bahan),
+                "nama_jenis": item.nama_jenis,
+                "masa_simpan_hari": item.masa_simpan_hari,
+            }
+            for item in items
+        ],
+    }
 
 # ==========================================
 # FR-08: MASTER JENIS BAHAN (ADMIN)

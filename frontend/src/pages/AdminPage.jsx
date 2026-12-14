@@ -2,14 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Leaf, Check, ArrowLeft, Plus, Trash2 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://mypantryqu-api.onrender.com';
-const STANDARDS_STORAGE_KEY = 'mypantryq_admin_food_standards';
-
-const INITIAL_FOOD_STANDARDS = [
-  { id: 1, jenis: 'Telur', kategori: 'Protein', masaSimpan: '21 hari' },
-  { id: 2, jenis: 'Susu', kategori: 'Minuman', masaSimpan: '7 hari' },
-  { id: 3, jenis: 'Bayam', kategori: 'Sayur', masaSimpan: '3 hari' },
-  { id: 4, jenis: 'Beras', kategori: 'Bahan pokok', masaSimpan: '180 hari' },
-];
 
 export default function AdminPage({ user, onBackToUserApp }) {
   const [activeMenu, setActiveMenu] = useState('jenis_bahan');
@@ -17,18 +9,10 @@ export default function AdminPage({ user, onBackToUserApp }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Menu 1: Standar Jenis Bahan (persisten di localStorage)
-  const [foodStandards, setFoodStandards] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STANDARDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : INITIAL_FOOD_STANDARDS;
-    } catch {
-      return INITIAL_FOOD_STANDARDS;
-    }
-  });
+  // Menu 1: Master Jenis Bahan (FR-08 - Terhubung Database)
+  const [foodStandards, setFoodStandards] = useState([]);
   const [newJenis, setNewJenis] = useState('');
-  const [newKategori, setNewKategori] = useState('Protein');
-  const [newMasaSimpan, setNewMasaSimpan] = useState('');
+  const [newMasaSimpanHari, setNewMasaSimpanHari] = useState('');
 
   // Menu 2: Resep Bawaan (UC-07)
   const [adminRecipes, setAdminRecipes] = useState([]);
@@ -52,13 +36,28 @@ export default function AdminPage({ user, onBackToUserApp }) {
   };
 
   useEffect(() => {
-    localStorage.setItem(STANDARDS_STORAGE_KEY, JSON.stringify(foodStandards));
-  }, [foodStandards]);
-
-  useEffect(() => {
     const fetchAdminMenuData = async () => {
       setErrorMsg('');
       setSuccessMsg('');
+
+      if (activeMenu === 'jenis_bahan') {
+        setIsLoading(true);
+        try {
+          const url = hasAdminToken
+            ? `${API_URL}/admin/jenis-bahan`
+            : `${API_URL}/jenis-bahan`;
+          const res = await fetch(url, hasAdminToken ? { headers: authHeaders } : undefined);
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'Gagal memuat master jenis bahan.');
+          const list = Array.isArray(data) ? data : Array.isArray(data.data) ? data.data : [];
+          setFoodStandards(list);
+        } catch (err) {
+          setErrorMsg(err.message);
+        } finally {
+          setIsLoading(false);
+        }
+        return;
+      }
 
       if (activeMenu === 'info_sampah') {
         setIsLoading(true);
@@ -116,33 +115,66 @@ export default function AdminPage({ user, onBackToUserApp }) {
     fetchAdminMenuData();
   }, [activeMenu, hasAdminToken]);
 
-  const handleAddStandard = (e) => {
+  const handleAddStandard = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+
     const cleanJenis = newJenis.trim();
-    const cleanMasa = newMasaSimpan.trim();
-    if (!cleanJenis || !cleanMasa) {
-      setErrorMsg('Nama bahan dan masa simpan wajib diisi.');
+    const hariInt = parseInt(newMasaSimpanHari, 10);
+
+    if (!cleanJenis || Number.isNaN(hariInt) || hariInt < 0) {
+      setErrorMsg('Nama jenis bahan dan masa simpan (angka hari >= 0) wajib diisi.');
       return;
     }
 
-    setFoodStandards((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        jenis: cleanJenis,
-        kategori: newKategori,
-        masaSimpan: cleanMasa,
-      },
-    ]);
-    setSuccessMsg(`Jenis bahan "${cleanJenis}" berhasil ditambahkan.`);
-    setNewJenis('');
-    setNewMasaSimpan('');
+    if (!hasAdminToken) {
+      setErrorMsg('Login menggunakan akun admin database (username: admin) untuk menambah jenis bahan.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/admin/jenis-bahan`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          nama_jenis: cleanJenis,
+          masa_simpan_hari: hariInt,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menambahkan jenis bahan.');
+
+      setFoodStandards((prev) =>
+        [...prev, data].sort((a, b) => (a.nama_jenis || '').localeCompare(b.nama_jenis || ''))
+      );
+      setSuccessMsg(`Jenis bahan "${cleanJenis}" (${hariInt} hari) berhasil disimpan ke database.`);
+      setNewJenis('');
+      setNewMasaSimpanHari('');
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleDeleteStandard = (id) => {
-    setFoodStandards((prev) => prev.filter((row) => row.id !== id));
+  const handleDeleteStandard = async (jenisId) => {
+    if (!hasAdminToken) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch(`${API_URL}/admin/jenis-bahan/${jenisId}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'Gagal menghapus jenis bahan.');
+      setFoodStandards((prev) => prev.filter((row) => row.id_jenis_bahan !== jenisId));
+      setSuccessMsg('Jenis bahan berhasil dihapus dari database.');
+    } catch (err) {
+      setErrorMsg(err.message);
+    }
   };
 
   const handleAddAdminRecipe = async (e) => {
@@ -349,45 +381,37 @@ export default function AdminPage({ user, onBackToUserApp }) {
         {activeMenu === 'jenis_bahan' && (
           <>
             <div className="mb-6">
-              <h1 className="text-2xl font-bold text-gray-900">Jenis bahan makanan</h1>
+              <h1 className="text-2xl font-bold text-gray-900">Master Jenis Bahan (FR-08)</h1>
               <p className="text-xs text-gray-500 mt-1">
-                Acuan estimasi masa simpan otomatis di aplikasi pengguna (FR-08).
+                Acuan standar masa simpan otomatis di aplikasi pengguna dari database Supabase.
               </p>
             </div>
 
             <form
               onSubmit={handleAddStandard}
-              className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 grid grid-cols-1 md:grid-cols-4 gap-3"
+              className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 grid grid-cols-1 md:grid-cols-3 gap-3"
             >
               <input
                 type="text"
                 value={newJenis}
                 onChange={(e) => setNewJenis(e.target.value)}
-                placeholder="Nama bahan (misal: Ayam)"
+                placeholder="Nama jenis bahan (misal: Ayam, Susu UHT)"
                 className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
               />
-              <select
-                value={newKategori}
-                onChange={(e) => setNewKategori(e.target.value)}
-                className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
-              >
-                <option value="Protein">Protein</option>
-                <option value="Sayur">Sayur</option>
-                <option value="Minuman">Minuman</option>
-                <option value="Bahan pokok">Bahan pokok</option>
-              </select>
               <input
-                type="text"
-                value={newMasaSimpan}
-                onChange={(e) => setNewMasaSimpan(e.target.value)}
-                placeholder="Masa simpan (misal: 3 hari)"
+                type="number"
+                min="0"
+                value={newMasaSimpanHari}
+                onChange={(e) => setNewMasaSimpanHari(e.target.value)}
+                placeholder="Standar masa simpan (hari, misal: 7)"
                 className="px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-[#2D7A53]"
               />
               <button
                 type="submit"
-                className="bg-[#2D7A53] hover:bg-[#246343] text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center justify-center gap-1.5"
+                disabled={isLoading}
+                className="bg-[#2D7A53] hover:bg-[#246343] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center justify-center gap-1.5"
               >
-                <Plus size={14} /> Tambah
+                <Plus size={14} /> Tambah ke Database
               </button>
             </form>
 
@@ -395,29 +419,37 @@ export default function AdminPage({ user, onBackToUserApp }) {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-gray-100 text-xs text-gray-500">
-                    <th className="py-4 px-6 font-medium">Jenis</th>
-                    <th className="py-4 px-6 font-medium">Kategori</th>
-                    <th className="py-4 px-6 font-medium">Masa simpan</th>
+                    <th className="py-4 px-6 font-medium">Nama Jenis Bahan</th>
+                    <th className="py-4 px-6 font-medium">Standar Masa Simpan</th>
                     <th className="py-4 px-6 font-medium">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50 text-sm">
-                  {foodStandards.map((row) => (
-                    <tr key={row.id} className="hover:bg-gray-50/60">
-                      <td className="py-4 px-6 font-medium text-gray-900">{row.jenis}</td>
-                      <td className="py-4 px-6 text-gray-700">{row.kategori}</td>
-                      <td className="py-4 px-6 text-gray-700">{row.masaSimpan}</td>
-                      <td className="py-4 px-6 text-xs font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteStandard(row.id)}
-                          className="text-[#A93226] hover:underline"
-                        >
-                          Hapus
-                        </button>
+                  {foodStandards.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-5 px-6 text-xs text-gray-500">
+                        Belum ada data jenis bahan di database.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    foodStandards.map((row) => (
+                      <tr key={row.id_jenis_bahan} className="hover:bg-gray-50/60">
+                        <td className="py-4 px-6 font-medium text-gray-900">{row.nama_jenis}</td>
+                        <td className="py-4 px-6 text-gray-700">{row.masa_simpan_hari} hari</td>
+                        <td className="py-4 px-6 text-xs font-semibold">
+                          {hasAdminToken && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteStandard(row.id_jenis_bahan)}
+                              className="text-[#A93226] hover:underline"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
