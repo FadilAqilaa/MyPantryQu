@@ -7,3 +7,4 @@ supabase
 email-validator
 pwdlib[argon2]
 PyJWT
+pywebpush

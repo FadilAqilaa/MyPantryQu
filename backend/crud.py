@@ -346,3 +346,33 @@ def delete_user(db: Session, db_user: User):
     db.commit()
 
     return True
+
+# UPDATE - Menandai satu notifikasi sudah dibaca
+def mark_notification_as_read(
+    db: Session,
+    db_notification: Notification
+):
+    db_notification.status = "dibaca"
+
+    db.commit()
+    db.refresh(db_notification)
+
+    return db_notification
+
+
+# UPDATE - Menandai seluruh notifikasi milik user
+def mark_all_notifications_as_read(
+    db: Session,
+    user_id
+):
+    db.query(Notification).filter(
+        Notification.id_user == user_id,
+        Notification.status == "belum_dibaca"
+    ).update(
+        {"status": "dibaca"},
+        synchronize_session=False
+    )
+
+    db.commit()
+
+    return True

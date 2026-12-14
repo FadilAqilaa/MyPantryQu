@@ -1,0 +1,22 @@
+
+{
+  "id": "/",
+  "name": "MyPantryQu - Smart Food Inventory",
+  "short_name": "MyPantryQu",
+  "description": "Kelola bahan makanan dan pantau tanggal kedaluwarsa dengan mudah.",
+  "lang": "id",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8F9F8",
+  "theme_color": "#2F7D46",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
