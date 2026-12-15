@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, BookmarkCheck } from 'lucide-react';
 import { SESSION_STORAGE_KEY } from './LoginPage';
 
@@ -305,44 +306,46 @@ export default function ResepPage({
         </div>
       )}
 
-      {activeRecipe && (
-        <div
-          onClick={() => setActiveRecipe(null)}
-          className="fixed inset-0 bg-black/40 z-50 flex items-end justify-center max-w-md mx-auto"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full rounded-t-3xl p-6 max-h-[80vh] overflow-y-auto animate-sheet-up"
-          >
-            {activeRecipe.foto_url && (
-              <img
-                src={activeRecipe.foto_url}
-                alt={activeRecipe.nama}
-                className="w-full h-44 object-cover rounded-2xl mb-4"
-              />
-            )}
-            <h3 className="text-xl font-bold text-gray-900">{activeRecipe.nama}</h3>
-            <p className="text-xs text-gray-500 mt-1 mb-4">
-              {activeRecipe.waktu || '15 menit'} · {activeRecipe.tingkat || 'Mudah'}
-            </p>
-            <h4 className="text-xs font-bold text-gray-800 mb-2">Cara Membuat:</h4>
-            <ol className="list-decimal list-inside space-y-2 text-xs text-gray-700 mb-6">
-              {(activeRecipe.langkah || []).map((step, idx) => (
-                <li key={idx} className="leading-relaxed">
-                  {step}
-                </li>
-              ))}
-            </ol>
-            <button
-              type="button"
-              onClick={() => setActiveRecipe(null)}
-              className="w-full bg-[#2D7A53] text-white font-semibold py-3 rounded-xl text-sm"
-            >
-              Tutup Resep
-            </button>
-          </div>
-        </div>
-      )}
+    {activeRecipe &&
+     createPortal(
+       <div
+         onClick={() => setActiveRecipe(null)}
+         className="fixed inset-0 bg-black/50 z-[9999] flex items-end sm:items-center justify-center px-0 sm:px-4"
+       >
+         <div
+           onClick={(e) => e.stopPropagation()}
+           className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 max-h-[85vh] overflow-y-auto shadow-xl animate-sheet-up"
+         >
+           {activeRecipe.foto_url && (
+             <img
+               src={activeRecipe.foto_url}
+               alt={activeRecipe.nama}
+               className="w-full h-44 object-cover rounded-2xl mb-4"
+             />
+           )}
+           <h3 className="text-xl font-bold text-gray-900">{activeRecipe.nama}</h3>
+           <p className="text-xs text-gray-500 mt-1 mb-4">
+             {activeRecipe.waktu || '15 menit'} · {activeRecipe.tingkat || 'Mudah'}
+           </p>
+           <h4 className="text-xs font-bold text-gray-800 mb-2">Cara Membuat:</h4>
+           <ol className="list-decimal list-inside space-y-2 text-xs text-gray-700 mb-6">
+             {(activeRecipe.langkah || []).map((step, idx) => (
+               <li key={idx} className="leading-relaxed">
+                 {step}
+               </li>
+             ))}
+           </ol>
+           <button
+             type="button"
+             onClick={() => setActiveRecipe(null)}
+             className="w-full bg-[#2D7A53] text-white font-semibold py-3 rounded-xl text-sm"
+           >
+             Tutup Resep
+           </button>
+         </div>
+       </div>,
+       document.body
+     )}
     </div>
   );
 }
