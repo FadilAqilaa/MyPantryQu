@@ -259,12 +259,28 @@ export default function AddFoodModal({
       let uploadedFotoUrl = previewFoto && !fileFoto ? previewFoto : null;
 
       if (fileFoto) {
-        const fileExt = fileFoto.name.split('.').pop();
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+        const mimeToExt = {
+          'image/jpeg': 'jpg',
+          'image/jpg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp',
+          'image/heic': 'heic',
+          'image/heif': 'heif',
+        };
+
+        const rawExt = fileFoto.name?.includes('.')
+          ? fileFoto.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '')
+          : '';
+        const fileExt = mimeToExt[fileFoto.type] || rawExt || 'jpg';
+
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${fileExt}`;
 
         const { error: uploadError } = await supabase.storage
           .from('food-items-images')
-          .upload(fileName, fileFoto);
+          .upload(fileName, fileFoto, {
+            contentType: fileFoto.type || 'image/jpeg',
+            upsert: false,
+          });
 
         if (uploadError) {
           throw new Error(`Gagal mengunggah foto: ${uploadError.message}`);
