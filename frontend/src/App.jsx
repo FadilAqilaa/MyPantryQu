@@ -30,72 +30,6 @@ const FALLBACK_LOCATION_ID =
   'd9162426-e92a-4d60-b435-dd96042d0ed3';
 
 // ==========================================
-// DATA AWAL
-// ==========================================
-
-const INITIAL_ITEMS = [
-  {
-    id: 1,
-    nama: 'Telur',
-    jumlah: '6 pcs',
-    lokasi: 'Kulkas',
-    kategori: 'Protein',
-    sisaHari: 2,
-    tglBeli: '25 Nov',
-    tglKedaluwarsa: '5 Des',
-    foto_url: null,
-  },
-  {
-    id: 2,
-    nama: 'Susu',
-    jumlah: '1 liter',
-    lokasi: 'Kulkas',
-    kategori: 'Susu & Olahan',
-    sisaHari: 1,
-    tglBeli: '29 Nov',
-    tglKedaluwarsa: '4 Des',
-    foto_url: null,
-  },
-  {
-    id: 3,
-    nama: 'Bayam',
-    jumlah: '1 ikat',
-    lokasi: 'Kulkas',
-    kategori: 'Sayur',
-    sisaHari: 0,
-    tglBeli: '27 Nov',
-    tglKedaluwarsa: '1 Des',
-    foto_url: null,
-  },
-  {
-    id: 4,
-    nama: 'Beras',
-    jumlah: '2 kg',
-    lokasi: 'Rak dapur',
-    kategori: 'Karbohidrat',
-    sisaHari: 30,
-    tglBeli: '1 Des',
-    tglKedaluwarsa: '31 Des',
-    foto_url: null,
-  },
-];
-
-const INITIAL_CUSTOM_RECIPES = [
-  {
-    id: 101,
-    nama: 'Nasi Goreng Kos',
-    waktu: '15 menit',
-    tingkat: 'Mudah',
-    bahanUtama: ['nasi', 'telur', 'bawang'],
-    bahanTambahan: [],
-    isFeatured: false,
-    langkah: [
-      'Tumis bawang hingga harum, masukkan telur dan nasi, aduk dengan kecap manis.',
-    ],
-  },
-];
-
-// ==========================================
 // HITUNG SISA HARI KEDALUWARSA
 // ==========================================
 
@@ -213,20 +147,17 @@ export default function App() {
   const [isAdminMode, setIsAdminMode] = useState(false);
 
   // ==========================================
-  // STATE INVENTARIS
+  // STATE INVENTARIS (SELALU KOSONG DI AWAL)
   // ==========================================
 
-  const [items, setItems] = useState(INITIAL_ITEMS);
+  const [items, setItems] = useState([]);
   const [storageLocations, setStorageLocations] = useState([]);
 
   // ==========================================
-  // STATE RESEP
+  // STATE RESEP (SELALU KOSONG DI AWAL)
   // ==========================================
 
-  const [customRecipes, setCustomRecipes] = useState(
-    INITIAL_CUSTOM_RECIPES
-  );
-
+  const [customRecipes, setCustomRecipes] = useState([]);
   const [serverRecipes, setServerRecipes] = useState([]);
 
   // ==========================================
@@ -753,6 +684,8 @@ export default function App() {
           if (!cancelled) {
             setItems(mappedItems);
           }
+        } else if (!cancelled) {
+          setItems([]);
         }
 
         // --------------------------------------
@@ -799,6 +732,8 @@ export default function App() {
           if (!cancelled) {
             setServerRecipes(mappedRecipes);
           }
+        } else if (!cancelled) {
+          setServerRecipes([]);
         }
 
       } catch (error) {
@@ -897,6 +832,9 @@ export default function App() {
         <div className="animate-page-enter">
           <LoginPage
             onLogin={(userData) => {
+              setItems([]);
+              setCustomRecipes([]);
+              setServerRecipes([]);
               setUser(userData);
 
               localStorage.setItem(
@@ -1123,7 +1061,7 @@ export default function App() {
   // TAMBAH / EDIT RESEP ANDALAN
   // ==========================================
 
-const handleSaveCustomRecipe = async (recipeData) => {
+  const handleSaveCustomRecipe = async (recipeData) => {
     const isServerEdit = typeof recipeData.id === 'string';
 
     setCustomRecipes((previousRecipes) => {
@@ -1261,9 +1199,9 @@ const handleSaveCustomRecipe = async (recipeData) => {
 
     setUser(null);
 
-    setItems(INITIAL_ITEMS);
+    setItems([]);
     setStorageLocations([]);
-    setCustomRecipes(INITIAL_CUSTOM_RECIPES);
+    setCustomRecipes([]);
     setServerRecipes([]);
 
     setNotifications([]);
