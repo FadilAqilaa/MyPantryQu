@@ -39,22 +39,25 @@ export default function HomePage({
     ),
   ];
 
-  const yellowMatch = combinedRecipes.find((resep) =>
-    (resep.bahanUtama || []).some((b) =>
-      yellowNames.some((yn) => yn.includes(b) || b.includes(yn))
-    )
-  );
+  const yellowMatch =
+    yellowNames.length > 0
+      ? combinedRecipes.find((resep) =>
+          (resep.bahanUtama || []).some((b) =>
+            yellowNames.some((yn) => yn.includes(b) || b.includes(yn))
+          )
+        ) || null
+      : null;
 
-  const anyMatch =
-    yellowMatch ||
-    combinedRecipes.find((resep) =>
-      (resep.bahanUtama || []).some((b) =>
-        allInventoryNames.some((inv) => inv.includes(b) || b.includes(inv))
-      )
-    ) ||
-    combinedRecipes[0] ||
-    null;
+  const inventoryMatch =
+    allInventoryNames.length > 0
+      ? combinedRecipes.find((resep) =>
+          (resep.bahanUtama || []).some((b) =>
+            allInventoryNames.some((inv) => inv.includes(b) || b.includes(inv))
+          )
+        ) || null
+      : null;
 
+  const anyMatch = yellowMatch || inventoryMatch;
   const isUsingYellow = Boolean(yellowMatch);
 
   return (
@@ -106,7 +109,11 @@ export default function HomePage({
 
         {urgentItems.length === 0 ? (
           <div className="bg-white rounded-2xl p-5 text-center border border-gray-100">
-            <p className="text-xs text-gray-500">Semua bahan makanan masih dalam kondisi aman.</p>
+            <p className="text-xs text-gray-500">
+              {items.length === 0
+                ? 'Belum ada bahan makanan. Yuk tambahkan bahan pertamamu!'
+                : 'Semua bahan makanan masih dalam kondisi aman.'}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -164,17 +171,27 @@ export default function HomePage({
             </div>
             <div>
               <h3 className="text-sm font-bold text-gray-800">
-                {anyMatch ? anyMatch.nama : 'Lihat Rekomendasi Resep'}
+                {anyMatch
+                  ? anyMatch.nama
+                  : items.length === 0
+                  ? 'Belum ada rekomendasi resep'
+                  : 'Belum ada resep yang cocok'}
               </h3>
               <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-1">
-                <Clock size={12} />{' '}
-                {anyMatch
-                  ? `${anyMatch.waktu || '15 menit'} · ${
+                {anyMatch ? (
+                  <>
+                    <Clock size={12} />{' '}
+                    {`${anyMatch.waktu || '15 menit'} · ${
                       isUsingYellow
                         ? 'Pakai bahan segera kedaluwarsa'
                         : 'Sesuai stok di dapurmu'
-                    }`
-                  : 'Cek olahan dari bahan yang tersedia'}
+                    }`}
+                  </>
+                ) : items.length === 0 ? (
+                  'Tambahkan bahan dulu agar kami bisa carikan resep'
+                ) : (
+                  'Ketuk untuk melihat semua resep yang tersedia'
+                )}
               </p>
             </div>
           </div>
