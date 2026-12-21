@@ -900,117 +900,98 @@ export default function App() {
 
     const normalizedFood = {
       ...foodData,
-
       lokasi: normalizeLocationLabel(foodData.lokasi),
       id_location: resolvedLocationId,
-
       sisaHari: computeRemainingDays(
         foodData.tanggal_kadaluwarsa,
         foodData.sisaHari ?? 3
       ),
     };
 
-    setItems((previousItems) => {
-      const exists = previousItems.some(
-        (item) => item.id === normalizedFood.id
-      );
-
-      if (exists) {
-        return previousItems.map((item) =>
-          item.id === normalizedFood.id
-            ? normalizedFood
-            : item
-        );
-      }
-
-      return [normalizedFood, ...previousItems];
-    });
-
-    setEditingItem(null);
-
     if (!user?.access_token || user?.role === 'admin') {
+      setItems((previousItems) => {
+        const exists = previousItems.some(
+          (item) => item.id === normalizedFood.id
+        );
+        if (exists) {
+          return previousItems.map((item) =>
+            item.id === normalizedFood.id ? normalizedFood : item
+          );
+        }
+        return [normalizedFood, ...previousItems];
+      });
+      setEditingItem(null);
       return;
     }
 
+    const todayIso = new Date().toISOString().split('T')[0];
+
     const payload = {
       nama: normalizedFood.nama,
-
       jumlah:
         Number(normalizedFood.jumlahAngka) ||
         parseInt(normalizedFood.jumlah, 10) ||
         1,
-
       satuan: normalizedFood.satuan || 'pcs',
-
-      tanggal_kadaluwarsa:
-        normalizedFood.tanggal_kadaluwarsa ||
-        new Date().toISOString().split('T')[0],
-
+      tanggal_pembelian:
+        normalizedFood.tanggal_pembelian ||
+        normalizedFood.tanggal_beli ||
+        todayIso,
+      tanggal_kadaluwarsa: normalizedFood.tanggal_kadaluwarsa || todayIso,
       foto_url: normalizedFood.foto_url || null,
-
-      id_user: user.id_user,
+      id_user: user.id_user || user.id,
       id_location: resolvedLocationId,
+      id_jenis_bahan: normalizedFood.id_jenis_bahan || null,
     };
 
     try {
-      if (
-        isEdit &&
-        typeof normalizedFood.id === 'string'
-      ) {
-        const res = await fetch(
-          `${API_URL}/food-items/${normalizedFood.id}`,
-          {
-            method: 'PUT',
-            headers: getAuthHeaders(user.access_token),
-            body: JSON.stringify(payload),
-          }
-        );
+      const isServerEdit = isEdit && typeof normalizedFood.id === 'string';
+      const endpoint = isServerEdit
+        ? `${API_URL}/food-items/${normalizedFood.id}`
+        : `${API_URL}/food-items`;
 
-        if (!res.ok) {
-          console.error(
-            'Server gagal mengupdate bahan:',
-            await res.text()
-          );
-        }
+      const res = await fetch(endpoint, {
+        method: isServerEdit ? 'PUT' : 'POST',
+        headers: getAuthHeaders(user.access_token),
+        body: JSON.stringify(payload),
+      });
 
-      } else {
-        const res = await fetch(
-          `${API_URL}/food-items`,
-          {
-            method: 'POST',
-            headers: getAuthHeaders(user.access_token),
-            body: JSON.stringify(payload),
-          }
-        );
+      const responseData = await res.json().catch(() => ({}));
 
-        if (res.ok) {
-          const created = await res.json();
-
-          if (created.id_food_item) {
-            setItems((previousItems) =>
-              previousItems.map((item) =>
-                item.id === normalizedFood.id
-                  ? {
-                      ...item,
-                      id: created.id_food_item,
-                    }
-                  : item
-              )
-            );
-          }
-        } else {
-          console.error(
-            'Server gagal menambah bahan:',
-            await res.text()
-          );
-        }
+      if (!res.ok) {
+        const detailMsg =
+          typeof responseData.detail === 'string'
+            ? responseData.detail
+            : JSON.stringify(responseData.detail || responseData);
+        throw new Error(`Gagal menyimpan ke server (${res.status}): ${detailMsg}`);
       }
 
+      const savedFood = isServerEdit
+        ? normalizedFood
+        : {
+            ...normalizedFood,
+            id: responseData.id_food_item || normalizedFood.id,
+          };
+
+      setItems((previousItems) => {
+        const exists = previousItems.some(
+          (item) => item.id === normalizedFood.id || item.id === savedFood.id
+        );
+        if (exists) {
+          return previousItems.map((item) =>
+            item.id === normalizedFood.id || item.id === savedFood.id
+              ? savedFood
+              : item
+          );
+        }
+        return [savedFood, ...previousItems];
+      });
+
+      setEditingItem(null);
     } catch (error) {
-      console.error(
-        'Gagal menyimpan bahan ke backend:',
-        error
-      );
+      console.error('Gagal menyimpan bahan ke backend:', error);
+      alert(error.message || 'Gagal menyimpan bahan ke server.');
+      throw error;
     }
   };
 
